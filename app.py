@@ -564,6 +564,30 @@ def _apply_status_date(record: dict, new_status: str):
         record["introduced_date"] = now
 
 
+def _flash(msg: str):
+    """写库成功后的提示：先存 session_state，等 st.rerun() 之后重新渲染。
+    （toast 紧跟 st.rerun 会被这次重跑吃掉，用户只看到卡片凭空消失，以为没生效）"""
+    st.session_state["_flash_msg"] = msg
+
+
+def _render_flash():
+    msg = st.session_state.pop("_flash_msg", "")
+    if msg:
+        st.toast(msg)
+        st.success(msg)
+
+
+def _lib_row_hint(db, channel_id: str, was_in_lib: bool) -> str:
+    """补一句「去哪儿看」：已在库的老记录只改状态，added_date 不变，
+    在默认「添加时间」倒序的库列表里根本不在第一页。"""
+    if not was_in_lib:
+        return ""
+    rec = db.get_record(channel_id) if db else None
+    added = str((rec or {}).get("added_date") or "")[:10]
+    head = f"（{added} 已入库，本次没有新增行" if added else "（本次只改状态，没有新增行"
+    return head + "；库页把排序切到「状态变更时间」，它就是第 1 条）"
+
+
 def _append_reason(old_notes: str, new_status: str, reason: str) -> str:
     """把拒绝/淘汰原因拼进备注（带日期标记，方便以后翻查）。"""
     tag = "拒绝原因" if new_status == "已拒绝" else "淘汰原因"
@@ -1396,7 +1420,8 @@ def _render_result_card(ch: dict, rank: int, key_prefix: str):
                     # 已在库中（如"新发现"过7天冷却期后重新被搜到）：
                     # 不能重复插入（会撞唯一约束），改为刷新数据+重置为「新发现」
                     _ok_add = db.update_status(ch["channel_id"], "新发现")
-                    _msg_add = f"「{ch['channel_name']}」已在库中，已重新标记为「新发现」"
+                    _msg_add = (f"「{ch['channel_name']}」已在库中，已重新标记为「新发现」"
+                                + _lib_row_hint(db, ch["channel_id"], True))
                 else:
                     _ok_add = db.add_influencer(ch, st.session_state.user_name)
                     _msg_add = f"已加入网红库：「{ch['channel_name']}」标记为「新发现」"
@@ -1420,12 +1445,15 @@ def _render_result_card(ch: dict, rank: int, key_prefix: str):
                 _get_dedup_records.clear()
     with col_a1b:
         if st.button("📧 入库+标已发邮件", key=f"{key_prefix}addmail_{rank}", use_container_width=True,
-                     help="一步完成：加入网红库并直接标记「已发邮件」（自动记录发邮件日期，自动流入 YTS）"):
+                     help="一步完成：加入网红库并直接标记「已发邮件」（自动记录发邮件日期；"
+                          "下次打开网红库时自动同步进 YTS）"):
             _db_m = get_db()
             _ok_m = False
+            _was_m = False
             if _db_m:
                 if _db_m.exists(ch["channel_id"]):
                     # 已在库中：直接改状态（不能重复插入，会撞唯一约束）
+                    _was_m = True
                     _ok_m = _db_m.update_status(ch["channel_id"], "已发邮件")
                     if _ok_m:
                         # 已在库再发邮件：归属也覆盖成当前登录人（Phase 2）
@@ -1440,6 +1468,7 @@ def _render_result_card(ch: dict, rank: int, key_prefix: str):
                 # 本地模式：已在库则改状态，不在库则新增
                 _hit = [lr for lr in st.session_state.local_db if lr.get("channel_id") == ch["channel_id"]]
                 if _hit:
+                    _was_m = True
                     _apply_status_date(_hit[0], "已发邮件")
                 else:
                     ch["status"] = "已发邮件"
@@ -1450,7 +1479,10 @@ def _render_result_card(ch: dict, rank: int, key_prefix: str):
                 _ok_m = True
             if _ok_m:
                 _invalidate_lib_caches()
-                st.toast(f"📧 「{ch['channel_name']}」已入库并标记「已发邮件」，将自动流入 YTS")
+                _flash((f"📧 「{ch['channel_name']}」本来就入库了，本次只把状态改成「已发邮件」"
+                        + _lib_row_hint(_db_m, ch["channel_id"], True)) if _was_m
+                       else f"📧 「{ch['channel_name']}」已入库并标为「已发邮件」"
+                            "（下次打开网红库时同步进 YTS）")
                 st.session_state.search_results.remove(ch)
                 st.rerun()
             else:
@@ -1465,9 +1497,11 @@ def _render_result_card(ch: dict, rank: int, key_prefix: str):
                      help="记入库中标为「已淘汰」：90 天内搜索自动躲开她（换关键词也不会再出现）"):
             _db_e = get_db()
             _ok_e = False
+            _was_e = False
             if _db_e:
                 if _db_e.exists(ch["channel_id"]):
                     # 已在库中：直接改状态（不能重复插入，会撞唯一约束）
+                    _was_e = True
                     _ok_e = _db_e.update_status(ch["channel_id"], "已淘汰")
                 elif _db_e.add_influencer(ch, st.session_state.user_name):
                     _ok_e = _db_e.update_status(ch["channel_id"], "已淘汰")
@@ -1475,6 +1509,7 @@ def _render_result_card(ch: dict, rank: int, key_prefix: str):
                 # 本地模式：已在库则改状态，不在库则新增
                 _hit = [lr for lr in st.session_state.local_db if lr.get("channel_id") == ch["channel_id"]]
                 if _hit:
+                    _was_e = True
                     _apply_status_date(_hit[0], "已淘汰")
                 else:
                     ch["status"] = "已淘汰"
@@ -1485,7 +1520,8 @@ def _render_result_card(ch: dict, rank: int, key_prefix: str):
             if _ok_e:
                 _invalidate_lib_caches()
                 st.session_state.search_results.remove(ch)
-                st.toast(f"已淘汰「{ch['channel_name']}」：90 天内搜索不再出现")
+                _flash(f"🗑 已淘汰「{ch['channel_name']}」：90 天内搜索不再出现"
+                       + _lib_row_hint(_db_e, ch["channel_id"], _was_e))
                 st.rerun()
             else:
                 st.error(f"淘汰失败：{_db_e.last_error if _db_e else '未知错误'}")
@@ -2086,6 +2122,7 @@ with tab_search:
                            "（其余关键词已正常完成）")
 
         # ---------- 搜索结果（和搜索同页展示） ----------
+        _render_flash()
         if st.session_state.search_results:
             st.markdown("---")
             st.markdown("### 🎯 搜索结果")
@@ -2431,8 +2468,10 @@ def _library_fragment():
             )
         with col_f5:
             st.selectbox(
-                "排序", ["添加时间", "评分", "订阅量", "最近更新"],
+                "排序", ["添加时间", "状态变更时间", "评分", "订阅量", "最近更新"],
                 key="db_sort", on_change=_reset_db_page,
+                help="「状态变更时间」= 最后一次改状态（入库/发邮件/引入/淘汰）的时间，"
+                     "刚操作过的人排最前；「添加时间」只认首次入库那天",
             )
 
         # 当前筛选条件
@@ -2485,6 +2524,7 @@ def _library_fragment():
         else:
             sort_map = {
                 "添加时间": lambda x: x.get("added_date", ""),
+                "状态变更时间": lambda x: x.get("status_date", ""),
                 "评分": lambda x: x.get("score_total", 0) if isinstance(x.get("score_total"), (int, float)) else 0,
                 "订阅量": lambda x: x.get("subscribers", 0),
                 "最近更新": lambda x: x.get("last_upload", ""),
