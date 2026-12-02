@@ -84,16 +84,32 @@ class InfluencerDB:
     # 查询
     # ============================================================
 
+    # PostgREST 默认只回 1000 行，超出部分静默丢弃（不报错）。库早过了 1000 条，
+    # 全表读取必须自己按 id 开窗，否则搜索去重会漏人、导出/同步会少数据。
+    ROW_PAGE_SIZE = 1000
+
+    def _select_all_rows(self, fields: str, exclude_deleted: bool) -> list[dict]:
+        """按 id 开窗把整表读干净（异常抛给调用方，由调用方记 last_query_failed）"""
+        rows, start = [], 0
+        while True:
+            query = self.client.table(self.TABLE_NAME).select(fields)
+            if exclude_deleted:
+                # 软删除的记录不再出现在 UI 读取里，也防止被同步流程复活
+                query = query.neq("status", "已删除")
+            batch = (query.order("id")
+                     .range(start, start + self.ROW_PAGE_SIZE - 1)
+                     .execute().data) or []
+            rows.extend(batch)
+            if len(batch) < self.ROW_PAGE_SIZE:
+                return rows
+            start += self.ROW_PAGE_SIZE
+
     def get_all(self, include_deleted: bool = False) -> list[dict]:
         """获取所有网红记录（默认不含软删除的；include_deleted=True 时返回全部）"""
         try:
-            query = self.client.table(self.TABLE_NAME).select("*")
-            if not include_deleted:
-                # 软删除的记录不再出现在 UI 读取里，也防止被同步流程复活
-                query = query.neq("status", "已删除")
-            result = query.execute()
+            rows = self._select_all_rows("*", exclude_deleted=not include_deleted)
             self.last_query_failed = False
-            return result.data or []
+            return rows
         except Exception:
             self.last_query_failed = True
             return []
@@ -155,6 +171,7 @@ class InfluencerDB:
 
     SORT_COLUMNS = {
         "添加时间": "added_date",
+        "状态变更时间": "status_date",
         "评分": "score_total",
         "订阅量": "subscribers",
         "最近更新": "last_upload",
@@ -166,14 +183,9 @@ class InfluencerDB:
     def get_dedup_records(self) -> list[dict]:
         """获取用于搜索去重的轻量记录（不含 thumbnails 等大字段）"""
         try:
-            result = (
-                self.client.table(self.TABLE_NAME)
-                .select(self.DEDUP_FIELDS)
-                .neq("status", "已删除")
-                .execute()
-            )
+            rows = self._select_all_rows(self.DEDUP_FIELDS, exclude_deleted=True)
             self.last_query_failed = False
-            return result.data or []
+            return rows
         except Exception:
             self.last_query_failed = True
             return []
@@ -304,8 +316,8 @@ class InfluencerDB:
     def get_channel_ids(self) -> set[str]:
         """获取库中所有频道ID（用于去重）"""
         try:
-            result = self.client.table(self.TABLE_NAME).select("channel_id").execute()
-            return {r["channel_id"] for r in (result.data or [])}
+            return {r["channel_id"] for r in
+                    self._select_all_rows("channel_id", exclude_deleted=False)}
         except Exception:
             return set()
 
