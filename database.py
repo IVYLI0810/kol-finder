@@ -8,6 +8,16 @@ import json
 from supabase import create_client, Client
 
 
+def _emails_field(val) -> str:
+    """邮箱统一存成逗号拼接的字符串。
+    抓取结果是 list，YTS 补建/手填是 str —— 直接 ", ".join(str) 会逐字符加逗号。"""
+    if isinstance(val, str):
+        return val.strip()
+    if isinstance(val, (list, tuple)):
+        return ", ".join(str(v).strip() for v in val if str(v).strip())
+    return ""
+
+
 def _name_filter(q: str) -> str:
     """名字/频道ID 模糊搜索的 PostgREST or 过滤串。
     去掉会破坏 or() 语法的字符（逗号/括号/引号）。"""
@@ -367,7 +377,7 @@ class InfluencerDB:
                 "ai_tags": channel_data.get("ai_tags", []),
                 "ai_analyzed": channel_data.get("ai_analyzed", False),
             }, ensure_ascii=False),
-            "emails": ", ".join(channel_data.get("emails", [])),
+            "emails": _emails_field(channel_data.get("emails")),
             "has_commercial": channel_data.get("commercial_history", {}).get("has_commercial", False),
             "commercial_evidence": ", ".join(channel_data.get("commercial_history", {}).get("evidence", [])),
             "recent_titles": " / ".join(channel_data.get("recent_titles", [])[:3]),
@@ -466,7 +476,8 @@ class InfluencerDB:
         try:
             result = (
                 self.client.table(self.TABLE_NAME)
-                .update({"emails": emails}).eq("channel_id", channel_id).execute()
+                .update({"emails": emails}).eq("channel_id", channel_id)
+                .neq("status", "已删除").execute()
             )
             return len(result.data or []) >= 1
         except Exception:
@@ -696,7 +707,7 @@ class InfluencerDB:
                     "ai_tags": info.get("ai_tags", []),
                     "ai_analyzed": info.get("ai_analyzed", False),
                 }, ensure_ascii=False),
-                "emails": ", ".join(info.get("emails", [])),
+                "emails": _emails_field(info.get("emails")),
                 "has_commercial": info.get("commercial_history", {}).get("has_commercial", False),
                 "commercial_evidence": ", ".join(info.get("commercial_history", {}).get("evidence", [])),
                 "recent_titles": " / ".join(info.get("recent_titles", [])[:3]),
@@ -822,7 +833,7 @@ class InfluencerDB:
                                 "ai_tags": f.get("ai_tags") or [],
                                 "ai_analyzed": bool(f.get("ai_analyzed", False)),
                             }, ensure_ascii=False, default=str),
-                            "emails": ", ".join(str(e) for e in emails),
+                            "emails": _emails_field(emails),
                             "has_commercial": bool(ch.get("has_commercial", False)),
                             "commercial_evidence": ", ".join(str(e) for e in (ch.get("evidence") or [])),
                             "recent_titles": " / ".join(str(t) for t in (f.get("recent_titles") or [])[:3]),
