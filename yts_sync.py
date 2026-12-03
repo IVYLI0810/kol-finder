@@ -89,13 +89,29 @@ def is_fulfilled(rec):
 
 
 # ---------- 主入口 ----------
+def yts_available() -> bool:
+    """YTS 同步是否可用（钥匙配上了就可用）。
+    app.py 每次打开网红库都会先问这句 —— 之前这个函数漏在这次换库改造里没搬过来，
+    调用直接抛 AttributeError 被上层吞掉，导致同步一次都没真正跑过。"""
+    return bool(_SUPA_URL and _SUPA_KEY)
+
+
+def _empty_summary(error: str = "") -> dict:
+    """统一的返回结构：调用方永远能拿到这几个 key，不会 KeyError 把页面搞崩。"""
+    out = {"marked": 0, "created": 0, "skipped": 0, "ignored": 0,
+           "terminated": 0, "recruited": 0, "fulfilled_total": 0}
+    if error:
+        out["error"] = error
+    return out
+
+
 def run_sync(db) -> dict:
     """被 kol-finder/app.py 每 300s（或按钮触发）调用；
     db = kol-finder database.InfluencerDB 实例（同项目 Supabase）"""
     try:
         collabs = fetch_all_collabs()
     except Exception as e:
-        return {"error": f"读取 YTS 合作表失败: {e}"}
+        return _empty_summary(f"读取 YTS 合作表失败: {e}")
 
     ful = [c for c in collabs if is_fulfilled(c)]
     yida_map = {}
@@ -110,7 +126,11 @@ def run_sync(db) -> dict:
     try:
         kol_records = db.get_all(include_deleted=True)
     except Exception as e:
-        return {"error": f"读取挖掘站网红库失败: {e}"}
+        return _empty_summary(f"读取挖掘站网红库失败: {e}")
+    if not kol_records:
+        # 空表可能是真没数据，也可能是读取失败被吞成 []（database.get_all 的约定）：
+        # 这种情况什么都不写，等下一轮，避免把"读不到"当成"都退出了履约"
+        return _empty_summary("挖掘站网红库本轮没读到数据，已跳过")
     kol_map = {(r.get("channel_id") or "").strip(): r for r in kol_records}
 
     # 建一份"归一化标识 → kol channel_id"倒排，用于兜底匹配（URL 大小写/前缀差异）
@@ -119,7 +139,7 @@ def run_sync(db) -> dict:
         for ref in _norm_refs(cid, r.get("channel_url")):
             kol_norm_index.setdefault(ref, cid)
 
-    marked = created = skipped = ignored = terminated = 0
+    marked = created = skipped = ignored = terminated = reverted = recruited = 0
     for cid in fulfilled_ids:
         y = yida_map[cid]
         db_rec = kol_map.get(cid)
@@ -148,29 +168,43 @@ def run_sync(db) -> dict:
             continue
         if st in ("新发现", "已发邮件"):
             try:
-                db.update_status(cid, "已引入")
-                marked += 1
+                # 只数真改成功的：命中 0 行（刚被队友删掉）不能算进"已标记"
+                if db.update_status(cid, "已引入"):
+                    marked += 1
+                else:
+                    skipped += 1
             except Exception:
                 skipped += 1
 
-    # 曾经是"已引入"但现在从 YTS 履约名单里消失 → 标注 + 退回
+    # 曾经是"已引入"但现在不在履约名单里 → 分三种情况，只有一种该退回
     ful_set = fulfilled_ids
+    tracked = set()     # YTS 里仍有这条频道、但已不履约
+    done_ids = set()    # 合作已完成（stage=已完成）= 成功闭环，不是终止
+    for c in collabs:
+        cid = (c.get("channel_id") or "").strip()
+        if not cid or cid in ful_set:
+            continue
+        tracked.add(cid)
+        if (c.get("stage") or "").strip() == "已完成":
+            done_ids.add(cid)
     for cid, r in kol_map.items():
         if (r.get("status") or "") != "已引入":
             continue
-        if cid in ful_set:
+        if cid in ful_set or cid in done_ids:
             continue
-        # YTS 有该行但 stage=已完成/月份被清空/或整行删了，都属于"退出履约"
+        # YTS 里根本没有这条频道 = 手动标/批量导入的已引入，无从判断终止，保持不动
+        if cid not in tracked:
+            continue
+        # YTS 还留着这条频道但归属月份被清空 → 合作确实意外终止
         term_note = (f"[{datetime.now().strftime('%m-%d')} YTS退出履约] "
                      f"合作意外终止（YTS同步自动标注）")
         try:
             existing = (r.get("notes") or "")
             if "合作意外终止" not in existing:
                 db.update_notes(cid, (existing + "\n" if existing else "") + term_note)
+            if db.revert_from_introduced(cid):
+                reverted += 1
                 terminated += 1
-            if cid in yida_map:
-                # YTS 里还存在但已不履约 → 退回"已发邮件"
-                db.revert_from_introduced(cid)
         except Exception:
             pass
 
@@ -199,10 +233,11 @@ def run_sync(db) -> dict:
             except Exception:
                 pass
 
-    return {"marked": marked, "created": created, "skipped": skipped,
-            "ignored": ignored, "terminated": terminated,
-            "recruited": recruited,
-            "fulfilled_total": len(ful)}
+    out = _empty_summary()
+    out.update({"marked": marked, "created": created, "skipped": skipped,
+                "ignored": ignored, "terminated": terminated, "reverted": reverted,
+                "recruited": recruited, "fulfilled_total": len(ful)})
+    return out
 
 
 # ---------- 兼容老 API（app.py 有 from yts_sync import YTSReader 之类调用时兜底）----------
