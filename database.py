@@ -460,6 +460,18 @@ class InfluencerDB:
         except Exception:
             return False
 
+    def update_emails(self, channel_id: str, emails: str) -> bool:
+        """手动补录/修正博主邮箱（多个用逗号拼接）。命中 0 行 = 该频道不在库里。
+        只动 emails，不刷 status_date，避免打乱库页「状态变更时间」的排序。"""
+        try:
+            result = (
+                self.client.table(self.TABLE_NAME)
+                .update({"emails": emails}).eq("channel_id", channel_id).execute()
+            )
+            return len(result.data or []) >= 1
+        except Exception:
+            return False
+
     def add_influencer_from_yts(self, yts_rec: dict) -> bool:
         """从 YTS (Supabase collabs) 记录补建一行到 influencers。
         挖掘人 = YTS recruiter，状态直接置为"已引入"并补时间戳。
