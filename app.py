@@ -1628,7 +1628,7 @@ def _render_result_card(ch: dict, rank: int, key_prefix: str):
     with col_a1b:
         if st.button("📧 入库+标已发邮件", key=f"{key_prefix}addmail_{rank}", use_container_width=True,
                      help="一步完成：加入网红库并直接标记「已发邮件」（自动记录发邮件日期；"
-                          "下次打开网红库时自动同步进 YTS）"):
+                          "归属人同步写进 YTS 合作表）"):
             _db_m = get_db()
             _ok_m = False
             _was_m = False
@@ -1670,7 +1670,7 @@ def _render_result_card(ch: dict, rank: int, key_prefix: str):
                 _flash((f"📧 「{ch['channel_name']}」本来就入库了，本次只把状态改成「已发邮件」"
                         + _lib_row_hint(_db_m, ch["channel_id"], True)) if _was_m
                        else f"📧 「{ch['channel_name']}」已入库并标为「已发邮件」"
-                            "（下次打开网红库时同步进 YTS）")
+                            "（打开网红库时与 YTS 自动对齐）")
                 st.session_state.search_results.remove(ch)
                 st.rerun()
             else:
@@ -2485,25 +2485,41 @@ def _library_fragment():
                 if not st.session_state.get("_yts_err_hinted"):
                     st.session_state["_yts_err_hinted"] = True
                     st.session_state["_yts_sync_msg"] = "🔗 YTS 这次没同步成功（网络或宜搭波动），不影响正常使用"
-            if _summary and _summary.get("failed"):
-                if not st.session_state.get("_yts_dbfail_hinted"):
-                    st.session_state["_yts_dbfail_hinted"] = True
-                    st.session_state["_yts_sync_msg"] = "🔗 YTS 同步这轮跳过了（数据库连接不稳），下轮自动补上"
-            elif _summary and (_summary["marked"] or _summary["created"]
-                               or _summary["terminated"] or _summary.get("skipped")
-                               or _summary.get("ignored")):
-                st.session_state["_yts_dbfail_hinted"] = False
-                _invalidate_lib_caches()
-                _skipped = _summary.get("skipped", 0)
-                _ignored = _summary.get("ignored", 0)
-                st.session_state["_yts_sync_msg"] = (
-                    f"🔗 YTS 履约已同步：{_summary['marked']} 人标记已引入 · "
-                    f"{_summary['created']} 人自动补建 · "
-                    f"{_summary['terminated']} 人合作终止（状态回收为已发邮件）"
-                    + (f" · {_skipped} 人因库中已有同频道跳过" if _skipped else "")
-                    + (f" · {_ignored} 人有拒绝/淘汰结论，保持不动" if _ignored else "")
-                )
-                st.rerun()
+            if _summary and _summary.get("error"):
+                # 出错原因在 run_sync 返回值里（以前这里读的是一个从来不存在的 "failed" 键，等于没接）
+                st.session_state["_yts_sync_msg"] = f"🔗 YTS 这轮没同步：{_summary['error']}"
+            elif _summary:
+                _marked = int(_summary.get("marked") or 0)
+                _created = int(_summary.get("created") or 0)
+                _terminated = int(_summary.get("terminated") or 0)
+                _reverted = int(_summary.get("reverted") or 0)
+                _recruited = int(_summary.get("recruited") or 0)
+                _skipped = int(_summary.get("skipped") or 0)
+                _ignored = int(_summary.get("ignored") or 0)
+                if _marked or _created or _terminated or _reverted or _recruited \
+                        or _skipped or _ignored:
+                    st.session_state["_yts_dbfail_hinted"] = False
+                    _invalidate_lib_caches()
+                    _bits = []
+                    if _marked:
+                        _bits.append(f"{_marked} 人标为已引入")
+                    if _created:
+                        _bits.append(f"{_created} 人从 YTS 补建入库")
+                    if _terminated:
+                        _bits.append(f"{_terminated} 人 YTS 退出履约，已退回「已发邮件」")
+                    if _recruited:
+                        _bits.append(f"{_recruited} 人挖掘归属按 YTS 更新")
+                    if _skipped:
+                        _bits.append(f"{_skipped} 人本轮跳过未改")
+                    if _ignored:
+                        _bits.append(f"{_ignored} 人有拒绝/淘汰结论，保持不动")
+                    st.session_state["_yts_sync_msg"] = "🔗 YTS 履约已同步：" + " · ".join(_bits)
+                    st.rerun()
+
+    # 同步结果在这里显示（上面只写进 session，不弹出来等于没告诉用户）
+    _sync_msg = st.session_state.pop("_yts_sync_msg", None)
+    if _sync_msg:
+        st.info(_sync_msg)
 
     user_name = st.session_state.user_name or ""
 
