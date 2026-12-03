@@ -4,6 +4,7 @@ Streamlit 主应用 v2.0
 """
 
 import streamlit as st
+import streamlit.components.v1 as components
 import pandas as pd
 import json
 import re
@@ -13,6 +14,7 @@ import base64
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from io import BytesIO
+from urllib.parse import quote
 
 import requests
 
@@ -1204,8 +1206,141 @@ def generate_email_draft(ch: dict, user_name: str, kkt_id: str) -> tuple[str, st
     return subject, body
 
 
+# ---------- 手动补录邮箱 / 一键跳转企业邮箱 ----------
+_COMPOSE_BASE = "https://webmail.alibaba-inc.com/alimail/entries/v5.1/compose"
+# alimail 的 compose 参数名没有公开文档，多拼几个候选：认识的会生效，
+# 不认识的会被忽略，省得换个同事/换个版本链接就废了
+_COMPOSE_TO_KEYS = ("to", "mailTo", "recipients")
+_COMPOSE_SUBJECT_KEYS = ("subject", "theme")
+_EMAIL_RE = re.compile(r"[^@\s;，、]+@[^@\s;，、]+\.[A-Za-z]{2,}")
+
+
+def _norm_email_list(val) -> list:
+    """档案里的 emails 有两种形态：搜索结果=list，库记录=逗号拼接 str。统一成 list。"""
+    if isinstance(val, str):
+        return _EMAIL_RE.findall(val)
+    if isinstance(val, (list, tuple)):
+        out = []
+        for v in val:
+            out.extend(_EMAIL_RE.findall(str(v)))
+        return out
+    return []
+
+
+def _parse_emails_text(text: str) -> tuple:
+    """输入框文本 -> (合法邮箱 list, 异常提示)。去重保序，大小写算同一个。"""
+    out, seen, bad = [], set(), []
+    for token in re.split(r"[,;，、;\s]+", (text or "").strip()):
+        token = token.strip().strip("<>").rstrip(".。")
+        if not token:
+            continue
+        if token.lower() in seen:
+            continue
+        if _EMAIL_RE.fullmatch(token):
+            seen.add(token.lower())
+            out.append(token)
+        else:
+            bad.append(token)
+    return out, (f"「{'、'.join(bad)}」不是有效邮箱" if bad else "")
+
+
+def _compose_url(to: str, subject: str = "") -> str:
+    pairs = [(k, to) for k in _COMPOSE_TO_KEYS if to]
+    pairs += [(k, subject) for k in _COMPOSE_SUBJECT_KEYS if subject]
+    if not pairs:
+        return _COMPOSE_BASE
+    return _COMPOSE_BASE + "?" + "&".join(f"{k}={quote(v, safe='')}" for k, v in pairs)
+
+
+def _one_click_copy(items: list, height: int = 46):
+    """一排「点一下直接进剪贴板」的按钮（items = [(文案, 内容), ...]，首项高亮）。
+    Streamlit 1.60 的 components iframe 带 allow=clipboard-write 且是同域 srcdoc，
+    实测可写剪贴板；万一被拦再退 execCommand，都不行就提示用下方手动复制块。"""
+    data = {str(i): text for i, (_label, text) in enumerate(items)}
+    # 用 json 塞进 JS 常量，顺手把 "<" 转义掉，避免正文里的尖括号截断 script
+    payload = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
+    btns = "".join(
+        f'<button class="kb{" kb-p" if i == 0 else ""}" onclick="go({i},this)">{html_lib.escape(label)}</button>'
+        for i, (label, _text) in enumerate(items)
+    )
+    components.html(f"""
+<style>
+  .kb{{font:13px -apple-system,'PingFang SC',sans-serif;padding:6px 12px;margin:0 8px 0 0;
+      border-radius:6px;border:1px solid #cbd2d9;background:#fff;cursor:pointer}}
+  .kb:hover{{background:#f2f4f7}}
+  .kb-p{{background:#ff4700;border-color:#ff4700;color:#fff;font-weight:600}}
+  .kb-p:hover{{background:#e63f00}}
+  #tip{{font:12px -apple-system,'PingFang SC',sans-serif;color:#1a7f37;vertical-align:middle}}
+</style>
+{btns}<span id="tip"></span>
+<script>
+const DATA = {payload};
+function say(msg, ok) {{
+  const t = document.getElementById('tip');
+  t.style.color = ok ? '#1a7f37' : '#b42318';
+  t.innerText = (ok ? '✅ ' : '⚠️ ') + msg;
+}}
+async function go(key, el) {{
+  const text = DATA[key] || '';
+  if (!text) {{ say('这一项是空的', false); return; }}
+  try {{
+    if (navigator.clipboard && window.isSecureContext) {{
+      await navigator.clipboard.writeText(text); say('已复制，直接去邮箱粘贴', true); return;
+    }}
+  }} catch (e) {{}}
+  try {{
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.left = '-9999px';
+    document.body.appendChild(ta); ta.focus(); ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    if (ok) {{ say('已复制，直接去邮箱粘贴', true); return; }}
+  }} catch (e) {{}}
+  say('浏览器拦了剪贴板，请用下方「手动复制」', false);
+}}
+</script>
+""", height=height)
+
+
+def _save_dialog_emails(rec: dict, text: str, in_lib: bool, naver: bool = False) -> tuple:
+    """把弹窗里手填的邮箱写回网红档案。
+    已入库 -> 直接更新该表的 emails 字段；未入库 -> 暂存在本次搜索结果里，
+    点「加入网红库」/「入库+标已发邮件」时由 add_influencer 一并落库。
+    返回 (是否已落库, 提示文案)。"""
+    emails, err = _parse_emails_text(text)
+    if err:
+        return False, f"⚠️ {err}，改一下再点存档"
+    if not emails:
+        return False, "⚠️ 没识别到邮箱，直接把主页看到的地址粘进来就行（多个用逗号隔开）"
+
+    joined = ", ".join(emails)
+    cid = rec.get("channel_id", "")
+    # 顺手改掉本次会话里的引用：卡片和下方「去发邮件」立刻能用
+    rec["emails"] = joined if in_lib else emails
+
+    db = get_naver_db() if naver else get_db()
+    if db:
+        if db.update_emails(cid, joined):
+            _invalidate_lib_caches()
+            return True, f"✅ 已存档 {len(emails)} 个邮箱到「{rec.get('channel_name', '该博主')}」的网红档案"
+        if in_lib:
+            return False, "⚠️ 档案没找到这条记录（可能刚被别人移除），邮箱未能保存"
+        return False, (f"✉️ 已填好 {len(emails)} 个邮箱（该博主还没入库）。"
+                       "点卡片上的「✅ 加入网红库」或「📧 入库+标已发邮件」时会一并存档")
+
+    pool = st.session_state.local_db_naver if naver else st.session_state.local_db
+    hit = 0
+    for row in pool:
+        if row.get("channel_id") == cid:
+            row["emails"] = joined
+            hit += 1
+    if hit:
+        return True, "✅ 邮箱已保存到本地库"
+    return False, f"✉️ 已填好 {len(emails)} 个邮箱，点「加入网红库」时一并存档"
+
+
 @st.dialog("📧 BD邮件草稿", width="large")
-def bd_email_dialog(rec):
+def bd_email_dialog(rec, in_lib: bool = False, naver: bool = False):
     """弹窗展示个性化 BD 邮件：秒开模板版，可一键AI定制；主题可改，正文一键复制。"""
     cid = rec.get("channel_id", "")
     # 落款优先用"邮件署名"（韩文/英文名），没填才回退到内部中文名
@@ -1217,6 +1352,27 @@ def bd_email_dialog(rec):
     st.session_state.setdefault(bk, body_t)
 
     st.caption("已自动填入该博主信息和你的专属署名。想要更定制的版本，点「✨ 一键AI定制」。")
+
+    # ---------- 收件人邮箱：抓取为空/抓错时可手动补录，并写回网红档案 ----------
+    mail_key = f"dlg_mail_{cid}"
+    st.session_state.setdefault(mail_key, ", ".join(_norm_email_list(rec.get("emails"))))
+    m_in, m_btn = st.columns([4, 1])
+    with m_in:
+        st.text_input(
+            "📩 收件人邮箱（挖不到就手动填）",
+            key=mail_key,
+            placeholder="例：creator@gmail.com，多个用逗号分隔",
+            help="KOL Finder 抓不到邮箱时，打开博主主页把邮箱抄过来粘在这里。"
+                 "已入库的博主点「💾 存档」直接写进网红档案（导出表、YTS 都会带上）；"
+                 "还没入库的先填着，点「加入网红库」时会一并存档。",
+        )
+    with m_btn:
+        st.write("")
+        do_save_mail = st.button("💾 存档", key=f"save_mail_{cid}", use_container_width=True,
+                                 help="只更新邮箱字段，不动状态和排序")
+    if do_save_mail:
+        _mail_ok, _mail_msg = _save_dialog_emails(rec, st.session_state[mail_key], in_lib, naver)
+        (st.success if _mail_ok else st.info)(_mail_msg)
 
     req = st.text_input(
         "✍️ 附加要求（可选 · 写给AI看）",
@@ -1245,8 +1401,34 @@ def bd_email_dialog(rec):
         st.text_area("正文", key=bk, height=240, label_visibility="collapsed")
         st.caption("改完后，下方复制块会同步更新")
 
-    st.markdown("##### 📋 邮件正文（点右上角图标一键复制）")
-    st.code(st.session_state[bk], language=None)
+    # ---------- 发出去：一键复制 + 跳转企业邮箱 ----------
+    to_all = ", ".join(_norm_email_list(rec.get("emails")))
+    subj_now = st.session_state[sk]
+    body_now = st.session_state[bk]
+    st.divider()
+    st.markdown("##### 📤 发出去（点一下就直接复制好，去邮箱 ⌘V）")
+    _one_click_copy([
+        ("📋 一键复制整封（收件人+主题+正文）",
+         f"收件人：{to_all}\n主题：{subj_now}\n\n{body_now}"),
+        ("复制收件人", to_all),
+        ("复制主题", subj_now),
+        ("复制正文", body_now),
+    ])
+    if to_all:
+        st.markdown(f"[📤 去发邮件（新标签打开企业邮箱）]({_compose_url(to_all, subj_now)})")
+        st.caption("跳转能自动带上收件人和主题；正文没法通过外链塞进去，点上面的「复制正文」再粘。")
+    else:
+        st.info("还没有收件人邮箱：打开博主主页抄一个，填到最上面点「💾 存档」，这里就会出现「📤 去发邮件」跳转。")
+    with st.expander("🛟 提示「浏览器拦了剪贴板」时用这个：手动复制块"):
+        c_to, c_sub = st.columns(2)
+        with c_to:
+            st.markdown("**收件人**")
+            st.code(to_all or "（未填写）", language=None)
+        with c_sub:
+            st.markdown("**主题**")
+            st.code(subj_now, language=None)
+        st.markdown("**正文**")
+        st.code(body_now, language=None)
 
 
 @st.dialog("🗑 从库中移除", width="small")
@@ -1335,7 +1517,7 @@ def _render_result_card(ch: dict, rank: int, key_prefix: str):
     score_class = "score-high" if score >= 70 else ("score-mid" if score >= 50 else "score-low")
     commercial = ch.get("commercial_history", {})
     has_comm = commercial.get("has_commercial", False)
-    emails = ch.get("emails", [])
+    emails = _norm_email_list(ch.get("emails", []))
     email_display = emails[0] if emails else "未公开"
     thumbnails = ch.get("recent_thumbnails", [])
 
@@ -1459,6 +1641,12 @@ def _render_result_card(ch: dict, rank: int, key_prefix: str):
                         # 已在库再发邮件：归属也覆盖成当前登录人（Phase 2）
                         _db_m.stamp_recruiter(ch["channel_id"],
                                               st.session_state.user_name)
+                        # 弹窗里手填过邮箱、但档案里还是空的场合：顺手补上
+                        _ml = _norm_email_list(ch.get("emails"))
+                        if _ml:
+                            _old_m = _db_m.get_record(ch["channel_id"])
+                            if _old_m is not None and not _norm_email_list(_old_m.get("emails")):
+                                _db_m.update_emails(ch["channel_id"], ", ".join(_ml))
                 elif _db_m.add_influencer(ch, st.session_state.user_name):
                     _ok_m = _db_m.update_status(ch["channel_id"], "已发邮件")
                     if _ok_m:
@@ -3009,7 +3197,7 @@ def _library_fragment():
 
                             # BD邮件（弹窗形式，正文一键复制）
                             if st.button("📧 生成BD邮件", key=f"genmail_db_{idx}", use_container_width=True):
-                                bd_email_dialog(rec)
+                                bd_email_dialog(rec, in_lib=True)
 
                             # 单条刷新处理
                             if do_refresh:
@@ -3098,7 +3286,7 @@ def _library_fragment():
                         with a_ml:
                             do_mail = st.button("📧 邮件", key=f"lmail_{idx}", use_container_width=True)
                         if do_mail:
-                            bd_email_dialog(rec)
+                            bd_email_dialog(rec, in_lib=True)
 
                     # 单条刷新处理
                     if do_refresh:
@@ -3755,7 +3943,7 @@ with tab_naver:
                         (st.success if _ok else st.error)(_msg)
 
                     if _do_nv_mail:
-                        bd_email_dialog(_rec)
+                        bd_email_dialog(_rec, in_lib=True, naver=True)
 
                     # 移除二次确认
                     if _do_nv_remove:
