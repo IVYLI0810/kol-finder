@@ -25,6 +25,7 @@ import json
 import os
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests
 
@@ -76,6 +77,39 @@ try:
     urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 except Exception:
     pass
+
+# ---------- 提速开关（两个都是可选，不配就维持原行为） ----------
+def _opt(name: str) -> str:
+    """读一个可选配置：本地 ai_config_local.py → 环境变量 → Streamlit Secrets"""
+    try:
+        import ai_config_local
+        v = getattr(ai_config_local, name, "")
+        if v:
+            return str(v).strip()
+    except Exception:
+        pass
+    v = (os.environ.get(name, "") or "").strip()
+    if v:
+        return v
+    try:
+        import streamlit as st
+        return str(st.secrets.get(name, "") or "").strip()
+    except Exception:
+        return ""
+
+
+# 判定垂类的模型单独配：分类是「17 选 1 + 26 选 1」的机械活，百炼的轻量模型
+# （qwen-flash / qwen-turbo）比 qwen-plus 快 2~4 倍、额度也更省；
+# BD 邮件文案仍走 DASHSCOPE_MODEL，不牺牲写信质量。
+AI_CLASSIFY_MODEL = _opt("DASHSCOPE_MODEL_LIGHT") or DASHSCOPE_MODEL
+
+# 批次并发路数：串行时 30 个频道要排 3 个来回，4 路并发把等待压到约 1/4。
+# 别开太大——百炼按并发/QPS 限流，超了会 429（_call_qwen 里已有退避重试兜底）。
+try:
+    # 上限 8：再多就只是排队等 429，还会把线程堆到页面卡住
+    AI_CONCURRENCY = min(8, max(1, int(_opt("AI_CONCURRENCY") or 4)))
+except ValueError:
+    AI_CONCURRENCY = 4
 
 # ============================================================
 # 标签一：内容垂类（17 类，描述"频道在拍什么"）
@@ -530,16 +564,18 @@ def _build_prompt(briefs: list[dict]) -> str:
 {payload}"""
 
 
-def _call_qwen(prompt: str, timeout: int = 90) -> tuple[str, str]:
+def _call_qwen(prompt: str, timeout: int = 90, model: str = "") -> tuple[str, str]:
     """调用 qwen，返回 (回复文本, 错误原因)。错误原因为空=成功。
-    带一次重试；本机证书链异常时自动降级为不校验证书。"""
+    带重试；本机证书链异常时自动降级为不校验证书。
+    model 不传时用写信模型 DASHSCOPE_MODEL。"""
     url = DASHSCOPE_BASE_URL.rstrip("/") + "/chat/completions"
     headers = {
         "Authorization": f"Bearer {DASHSCOPE_API_KEY}",
         "Content-Type": "application/json",
     }
+    used_model = (model or "").strip() or DASHSCOPE_MODEL
     body = {
-        "model": DASHSCOPE_MODEL,
+        "model": used_model,
         "messages": [{"role": "user", "content": prompt}],
         "temperature": 0.1,
         "max_tokens": 2500,
@@ -547,11 +583,11 @@ def _call_qwen(prompt: str, timeout: int = 90) -> tuple[str, str]:
     # 新一代模型（glm-5.x）带可选"思考模式"：做垂类分类这种简单任务时
     # 思考模式会拖慢速度、还可能耗光输出额度导致 JSON 被截断。
     # 默认不传该参数（即不思考）；Secrets 里 DASHSCOPE_THINKING="1" 可开启。
-    if str(DASHSCOPE_MODEL).startswith("glm-5") and THINKING_ENABLED:
+    if str(used_model).startswith("glm-5") and THINKING_ENABLED:
         body["thinking"] = {"type": "enabled"}
 
     last_err = ""
-    for attempt in range(2):  # 最多试2次
+    for attempt in range(3):  # 最多试 3 次：并发下 429 限流更常见，多给一次机会
         for verify in (True, False):  # 证书校验失败时降级重试
             try:
                 resp = requests.post(url, headers=headers, json=body,
@@ -567,8 +603,8 @@ def _call_qwen(prompt: str, timeout: int = 90) -> tuple[str, str]:
                 resp = None
                 break
         if resp is None:
-            if attempt == 0:
-                time.sleep(1.5)
+            if attempt < 2:
+                time.sleep(1.5 * (attempt + 1))
                 continue
             return "", last_err or "网络不通"
 
@@ -586,8 +622,10 @@ def _call_qwen(prompt: str, timeout: int = 90) -> tuple[str, str]:
         else:
             last_err = f"AI接口异常（HTTP {resp.status_code}）"
 
-        if attempt == 0:
-            time.sleep(1.5)
+        if attempt < 2:
+            # 限流要退得久一点，且随重试次数递增，否则几个并发线程会一起撞墙
+            time.sleep(min(6.0 * (attempt + 1), 15) if "限流" in last_err
+                       else 1.5 * (attempt + 1))
     return "", last_err or "AI调用失败"
 
 
@@ -630,23 +668,20 @@ def analyze_channels(channels: list[dict], status_cb=None,
     batches = [channels[i:i + batch_size] for i in range(0, len(channels), batch_size)]
     errors = []
 
-    for bi, batch in enumerate(batches):
-        _say(f"🤖 AI 正在判定内容垂类与带货垂类（{bi + 1}/{len(batches)} 批）…")
-        briefs = [_channel_brief(ch, i) for i, ch in enumerate(batch)]
-        content, err = _call_qwen(_build_prompt(briefs))
-
-        parsed = None
-        if not err:
-            parsed = _extract_json_array(content)
-            if parsed is None:
-                err = "AI回复无法解析"
+    def _apply(bi: int, content: str, err: str):
+        """把一批的 AI 回复落到频道 dict 上。只在主线程调用，避免多线程写同一份数据。"""
+        nonlocal ok_count, fail_count
+        batch = batches[bi]
+        parsed = _extract_json_array(content) if not err else None
+        if not err and parsed is None:
+            err = "AI回复无法解析"
 
         if err:
             errors.append(err)
             for ch in batch:
                 _set_neutral(ch)
             fail_count += len(batch)
-            continue
+            return
 
         # 按 idx 对齐回去
         by_idx = {}
@@ -678,6 +713,31 @@ def analyze_channels(channels: list[dict], status_cb=None,
                 tags = [tags]
             ch["ai_tags"] = [str(t).strip() for t in tags[:2] if str(t).strip()]
             ok_count += 1
+
+    workers = AI_CONCURRENCY if len(batches) > 1 else 1
+    if workers <= 1:
+        for bi, batch in enumerate(batches):
+            _say(f"🤖 AI 正在判定内容垂类与带货垂类（{bi + 1}/{len(batches)} 批）…")
+            briefs = [_channel_brief(ch, i) for i, ch in enumerate(batch)]
+            _apply(bi, *_call_qwen(_build_prompt(briefs), model=AI_CLASSIFY_MODEL))
+    else:
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="ai") as ex:
+            futs = {}
+            for bi, batch in enumerate(batches):
+                # 组装 prompt 留在主线程做：worker 只碰网络，不去读共享的频道 dict
+                briefs = [_channel_brief(ch, i) for i, ch in enumerate(batch)]
+                prompt = _build_prompt(briefs)
+                futs[ex.submit(_call_qwen, prompt, 90, AI_CLASSIFY_MODEL)] = bi
+            done = 0
+            for fut in as_completed(futs):
+                bi = futs[fut]
+                try:
+                    content, err = fut.result()
+                except Exception as e:  # noqa: BLE001
+                    content, err = "", f"判定线程异常：{type(e).__name__}"
+                _apply(bi, content, err)
+                done += 1
+                _say(f"🤖 AI 判定中：{done}/{len(batches)} 批已返回（{workers} 路并发）…")
 
     if fail_count == 0:
         note = f"AI分析完成：{ok_count} 个博主已定双垂类并打分"
