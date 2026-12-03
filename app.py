@@ -1,4 +1,4 @@
-、"""
+"""
 KOL Finder - 韩国YouTube网红挖掘工具
 Streamlit 主应用 v2.0
 """
