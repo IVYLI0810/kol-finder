@@ -1,4 +1,4 @@
-"""
+、"""
 KOL Finder - 韩国YouTube网红挖掘工具
 Streamlit 主应用 v2.0
 """
@@ -42,6 +42,130 @@ with _reload_lock:
         if getattr(_m, "_loaded_mtime", None) != _disk_mtime:
             _importlib.reload(_m)
             _m._loaded_mtime = _disk_mtime
+
+# ---------- 浏览器记忆（API Key 只存在自己电脑上，不进数据库）----------
+# 库自带的 LocalStorage.__init__ 里是 `while st.session_state[key] is None: sleep(0.1)`，
+# 没有上限：组件 JS 一旦没加载出来（广告拦截 / 内网拦静态资源 / 标签页被挂起），
+# 整轮脚本就永远卡在这一行，用户看到的是白屏转圈只能刷新。这里改成有界等待 + 明确告知。
+try:
+    from streamlit_local_storage import _st_local_storage as _ls_component
+except Exception:                    # 库升级把私有名改了就退回原实现
+    _ls_component = None
+
+
+class _BrowserStore:
+    WAIT_S = 1.5          # 单次最多等多久（正常情况组件几百毫秒就回话）
+    DEAD_S = 90           # 判定“这台机器组件废了”之后，隔这么久再试一次
+
+    def __init__(self, store_key):
+        self.store_key = store_key
+        self.cache_key = store_key + "__cache"      # 我们自己的一份镜像，不依赖组件键
+        self.dead_key = store_key + "__dead"
+        self.items = {}
+        self.degraded = True
+        try:
+            self.items = dict(st.session_state.get(self.cache_key) or {})
+        except Exception:
+            pass
+        if _ls_component is None:
+            return
+        self.degraded = self._dead()
+        if not self.degraded:
+            try:
+                _ls_component(method="getAll", key=store_key, default={})
+                if st.session_state.get(store_key) is None:
+                    _end = time.time() + self.WAIT_S
+                    while st.session_state.get(store_key) is None and time.time() < _end:
+                        time.sleep(0.05)
+                    if st.session_state.get(store_key) is None:
+                        self._mark_dead()
+                        self.degraded = True
+                        return
+            except Exception:          # 组件本身抛错也不能把整页带崩
+                self._mark_dead()
+                self.degraded = True
+                return
+        try:
+            got = st.session_state.get(store_key)
+            if isinstance(got, dict):
+                self.items = dict(got)              # 组件回过话：以浏览器里的为准
+            st.session_state[self.cache_key] = dict(self.items)
+        except Exception:
+            pass
+
+    def _dead(self):
+        try:
+            return time.time() < float(st.session_state.get(self.dead_key) or 0)
+        except Exception:
+            return False
+
+    def _mark_dead(self):
+        try:
+            st.session_state[self.dead_key] = time.time() + self.DEAD_S
+        except Exception:
+            pass
+
+    def _push(self):
+        try:
+            st.session_state[self.cache_key] = dict(self.items)
+            cur = st.session_state.get(self.store_key)
+            if isinstance(cur, dict):
+                cur.clear()
+                cur.update(self.items)                  # 就地同步（和库的做法一致）
+        except Exception:
+            pass
+
+    def getItem(self, item_key):
+        return self.items.get(item_key)
+
+    def setItem(self, item_key, item_value, key="set"):
+        if not item_key or item_value in (None, "") or _ls_component is None or self.degraded:
+            return False
+        try:
+            _ls_component(method="setItem", itemKey=item_key, itemValue=item_value, key=key)
+        except Exception:
+            return False
+        self.items[item_key] = item_value
+        self._push()
+        return True
+
+    def deleteItem(self, item_key, key="deleteItem"):
+        # 用 eraseItem 而不是库的 deleteItem：后者只改内存值，浏览器里还留着，
+        # 点「忘掉」后一刷新 Key 又回来了
+        if not item_key or _ls_component is None or self.degraded:
+            return False
+        try:
+            _ls_component(method="eraseItem", itemKey=item_key, key=key, default=None)
+        except Exception:
+            return False
+        self.items.pop(item_key, None)
+        self._push()
+        return True
+
+
+def _browser_store(store_key):
+    """优先用有界等待的封装；封装不可用时退回库实现（宁可慢，不要报错）"""
+    if _ls_component is not None:
+        return _BrowserStore(store_key)
+    return LocalStorage(key=store_key)
+
+
+def _ls_degraded():
+    """本轮渲染里是否出现过“浏览器记忆组件没回话”"""
+    try:
+        now = time.time()
+        return any(k.endswith("__dead") and now < float(v or 0)
+                   for k, v in st.session_state.items())
+    except Exception:
+        return False
+
+
+def _ls_note(what: str):
+    """组件没响应时明说，别让用户以为点「记住」就存上了"""
+    if _ls_degraded():
+        st.caption(f"⚠️ 本机浏览器记忆这次没加载出来（广告拦截/网络拦静态资源）：{what} 照常能用，"
+                   "但「记住/忘掉」不会生效，刷新后需要重新粘贴。")
+
 
 from youtube_api import (
     QuotaTracker, search_and_verify, get_channels, verify_channel,
@@ -562,21 +686,29 @@ def _apply_status_date(record: dict, new_status: str):
     record["status_date"] = now
     if new_status == "已发邮件":
         record["email_sent_date"] = now
-    if new_status == "已引入":
-        record["introduced_date"] = now
+    # 和线上 update_status 同一条规则：离开「已引入」就把引入日期清掉
+    record["introduced_date"] = now if new_status == "已引入" else None
 
 
-def _flash(msg: str):
-    """写库成功后的提示：先存 session_state，等 st.rerun() 之后重新渲染。
-    （toast 紧跟 st.rerun 会被这次重跑吃掉，用户只看到卡片凭空消失，以为没生效）"""
-    st.session_state["_flash_msg"] = msg
+def _flash(msg: str, kind: str = "success", where: str = "lib"):
+    """操作结果的提示：先存 session_state，等 st.rerun() 之后重新渲染。
+    （toast/.success 紧跟 st.rerun 会被这次重跑吃掉，用户只看到卡片凭空消失，以为没生效）
+    where 决定在哪儿渲染：lib=网红库，side=左侧栏，避免两边互相把对方的提示抢走。"""
+    box = st.session_state.setdefault(f"_flash_{where}", [])
+    box.append((kind, msg, time.time()))
+    del box[:-5]                       # 只留最后 5 条，防止越积越多
 
 
-def _render_flash():
-    msg = st.session_state.pop("_flash_msg", "")
-    if msg:
+def _render_flash(where: str = "lib", max_age: float = 120.0):
+    """把攒下的提示渲染出来；超过 max_age 秒的旧消息直接丢掉（免得莫名其妙的复盘）"""
+    now = time.time()
+    for kind, msg, ts in (st.session_state.pop(f"_flash_{where}", []) or []):
+        if now - ts > max_age:
+            continue
+        fn = {"success": st.success, "error": st.error,
+              "warning": st.warning}.get(kind, st.info)
         st.toast(msg)
-        st.success(msg)
+        fn(msg)
 
 
 def _lib_row_hint(db, channel_id: str, was_in_lib: bool) -> str:
@@ -599,6 +731,31 @@ def _append_reason(old_notes: str, new_status: str, reason: str) -> str:
     return f"{old_notes}\n{entry}" if old_notes else entry
 
 
+def _owner_warn(msg: str):
+    """攒一条「归属没写上」的告警，等 rerun 之后渲染（这里写的是 session，不直接弹）"""
+    st.session_state.setdefault("_owner_warn", []).append(msg)
+    del st.session_state["_owner_warn"][:-5]
+
+
+def _render_owner_warn():
+    for m in (st.session_state.pop("_owner_warn", []) or [])[:3]:
+        st.warning(f"⚠️ {m}")
+
+
+def _stamp_owner(db, channel_id: str, who: str, name: str = "") -> bool:
+    """发邮件即把归属覆盖成当前登录人，并把失败说出来。
+    状态改成功了但归属没写上（人可能已被队友删掉）时，用户会以为 TA 已归到自己名下，
+    属于最典型的静默失效，所以这里必须留痕。"""
+    try:
+        ok = bool(db.stamp_recruiter(channel_id, who))
+    except Exception:
+        ok = False
+    if not ok:
+        _owner_warn(f"「{name or channel_id}」的状态改了，但归属没改成「{who}」"
+                    "（这条记录可能已被队友删除），到网红库确认一下")
+    return ok
+
+
 def _apply_status_change(rec: dict, new_status: str, reason: str = "") -> bool:
     """应用单条状态变更（自动判断 DB/本地模式）；填了原因就追加到备注。
     返回是否真的写入成功（记录已被删除时命中 0 行 → False）"""
@@ -616,7 +773,7 @@ def _apply_status_change(rec: dict, new_status: str, reason: str = "") -> bool:
         if ok and new_status == "已发邮件":
             _who = (st.session_state.get("user_name") or "").strip()
             if _who:
-                _db.stamp_recruiter(cid, _who)
+                _stamp_owner(_db, cid, _who, rec.get("channel_name", ""))
     else:
         ok = False
         for lr in st.session_state.local_db:
@@ -687,7 +844,10 @@ def _refresh_naver_channel(channel_id: str, channel_name: str, owner: str = "") 
     else:
         rec["subscribers"] = stats["neighbors"]
         rec["last_checked"] = datetime.now().strftime("%Y-%m-%d %H:%M")
-    _invalidate_lib_caches()
+    # 只就地补 Naver 缓存：整库失效会把 YouTube 库那 1000+ 行的缓存也清掉，
+    # 刷新一个人却害得下一次打开网红库重新全表拉一遍
+    _nv_cache_patch(channel_id, subscribers=stats["neighbors"],
+                    last_checked=datetime.now().strftime("%Y-%m-%d %H:%M"))
     return True, f"✅ {channel_name}：邻居数已更新为 {stats['neighbors']:,}"
 
 
@@ -980,16 +1140,46 @@ def _nv_table_ready_cached() -> tuple[bool, bool]:
     return ready, True
 
 
-def _get_nv_lib_records(force: bool = False) -> list:
-    """Naver 库记录（带缓存；增删改后由 _invalidate_lib_caches 清掉）"""
+def _get_nv_lib_records(force: bool = False) -> tuple[list, bool]:
+    """Naver 库记录 + 本次是否读取失败。
+    失败结果一律不进缓存：一次网络抖动就把空列表挂上去，整个 Naver 库看起来像被清空了。
+    增删改由 _nv_cache_patch/_nv_cache_drop 就地同步，_invalidate_lib_caches 兜底清掉。"""
     db = get_naver_db()
     if not db:
-        return list(st.session_state.local_db_naver)
-    if not force and st.session_state.get("_nv_lib_cache") is not None:
-        return st.session_state["_nv_lib_cache"]
-    recs = db.get_all()
+        return list(st.session_state.local_db_naver), False
+    cached = st.session_state.get("_nv_lib_cache")
+    if not force and isinstance(cached, list):
+        return cached, False
+    try:
+        recs = db.get_all()
+    except Exception:
+        return (cached if isinstance(cached, list) else []), True
+    failed = bool(getattr(db, "last_query_failed", False))
+    if failed:
+        return (cached if isinstance(cached, list) else []), True
     st.session_state["_nv_lib_cache"] = recs
-    return recs
+    return recs, False
+
+
+def _nv_cache_patch(channel_id: str, **fields) -> None:
+    """改完 Naver 表后把已缓存的列表就地同步。
+    不清整个缓存：清一次 = 下次渲染重新全表拉一遍（公司网络 1-4 秒），
+    备注是每敲一下就存的，靠清缓存会把页面拖卡；也不至于让页面停在旧值上。"""
+    cache = st.session_state.get("_nv_lib_cache")
+    if not isinstance(cache, list):
+        return
+    for r in cache:
+        if isinstance(r, dict) and r.get("channel_id") == channel_id:
+            r.update(fields)
+            return
+
+
+def _nv_cache_drop(channel_id: str) -> None:
+    cache = st.session_state.get("_nv_lib_cache")
+    if isinstance(cache, list):
+        st.session_state["_nv_lib_cache"] = [
+            r for r in cache
+            if not (isinstance(r, dict) and r.get("channel_id") == channel_id)]
 
 
 def _nv_table_guidance(tag: str = "top"):
@@ -1014,19 +1204,39 @@ def _nv_table_guidance(tag: str = "top"):
         st.rerun()
 
 
-def get_all_records() -> list[dict]:
-    """获取所有网红记录（Supabase 或本地）"""
+@st.cache_data(ttl=180, show_spinner=False)
+def _get_all_records_cached(db_url, db_key):
+    """带缓存的全表读取：原来导出/批量操作每次点都全表 select("*") 拉一遍。
+    返回 (记录, 本次是否读取失败)。失败结果必须由调用方事后 clear ——
+    在函数体里 clear 是无效的，Streamlit 是等函数返回后才把结果写进缓存。"""
+    from database import InfluencerDB
+    db = InfluencerDB(db_url, db_key)
+    rows = db.get_all()
+    return rows, getattr(db, "last_query_failed", False)
+
+
+def get_all_records_safe() -> tuple:
+    """(记录, 是否读取失败)。本地模式读 session，不存在失败一说。"""
     db = get_db()
-    if db:
-        return db.get_all()
-    return st.session_state.local_db
+    if not db:
+        return st.session_state.local_db, False
+    rows, failed = _get_all_records_cached(st.session_state.supabase_url,
+                                           st.session_state.supabase_key)
+    if failed:
+        _get_all_records_cached.clear()   # 一次网络抖动不能把空表挂满 3 分钟
+    return rows, failed
+
+
+def get_all_records() -> list[dict]:
+    """获取所有网红记录（Supabase 缓存 3 分钟，本地模式实时）"""
+    return get_all_records_safe()[0]
 
 
 @st.cache_data(ttl=180, show_spinner=False)
 def _count_records(db_url, db_key, status, category_tuple, content_category_tuple,
                    discoverer, discoverer_name, name_q):
     """带缓存的筛选计数（内部临时创建 DB 连接，避免 session_state 不可哈希问题）。
-    返回 (数量, 本次查询是否失败)"""
+    返回 (数量, 本次查询是否失败)。失败结果由调用方负责 clear。"""
     from database import InfluencerDB
     db = InfluencerDB(db_url, db_key)
     n = db.count_records(
@@ -1037,17 +1247,15 @@ def _count_records(db_url, db_key, status, category_tuple, content_category_tupl
         discoverer_name=discoverer_name,
         name_query=name_q,
     )
-    failed = getattr(db, "last_query_failed", False)
-    if failed:
-        _count_records.clear()  # 失败不缓存，下一次交互立刻重试
-    return n, failed
+    return n, getattr(db, "last_query_failed", False)
 
 
 @st.cache_data(ttl=180, show_spinner=False)
 def _get_paginated_records(db_url, db_key, page, page_size, status, category_tuple,
                            content_category_tuple,
                            discoverer, discoverer_name, sort_by, descending, name_q):
-    """带缓存的分页查询（内部临时创建 DB 连接）。返回 (记录, 是否失败)"""
+    """带缓存的分页查询（内部临时创建 DB 连接）。返回 (记录, 是否失败)；
+    失败结果由调用方负责 clear，否则一次抖动会让列表连续几分钟显示成空库"""
     from database import InfluencerDB
     db = InfluencerDB(db_url, db_key)
     rows = db.get_records_paginated(
@@ -1062,10 +1270,7 @@ def _get_paginated_records(db_url, db_key, page, page_size, status, category_tup
         descending=descending,
         name_query=name_q,
     )
-    failed = getattr(db, "last_query_failed", False)
-    if failed:
-        _get_paginated_records.clear()
-    return rows, failed
+    return rows, getattr(db, "last_query_failed", False)
 
 
 @st.cache_data(ttl=300, show_spinner=False)
@@ -1089,16 +1294,18 @@ def get_full_keyword_library() -> dict:
 
 @st.cache_data(ttl=60, show_spinner=False)
 def _get_dedup_records(db_url, db_key):
-    """带缓存的去重轻量记录查询（搜索页用，避免全表拉取）"""
+    """带缓存的去重轻量记录查询（搜索页用，避免全表拉取）。
+    返回 (记录, 是否失败)：失败会返回空表，若不告诉调用方，搜索页会把
+    已在库的频道全当成新频道（去重标记全错），且这个错要挂满 60 秒。"""
     from database import InfluencerDB
     db = InfluencerDB(db_url, db_key)
-    return db.get_dedup_records()
+    return db.get_dedup_records(), getattr(db, "last_query_failed", False)
 
 
 @st.cache_data(ttl=180, show_spinner=False)
 def _count_all_statuses(db_url, db_key):
     """带缓存的全状态计数：一次请求拿到 总数+各状态数量（原来要发3次请求）。
-    返回 (统计dict, 是否失败)"""
+    返回 (统计dict, 是否失败)；失败结果由调用方负责 clear。"""
     from database import InfluencerDB
     db = InfluencerDB(db_url, db_key)
     if hasattr(db, "count_by_status"):
@@ -1108,10 +1315,7 @@ def _count_all_statuses(db_url, db_key):
         out = {"total": db.count_records()}
         for _s in ["新发现", "已发邮件", "已引入"]:
             out[_s] = db.count_records(status=_s)
-    failed = getattr(db, "last_query_failed", False)
-    if failed:
-        _count_all_statuses.clear()
-    return out, failed
+    return out, getattr(db, "last_query_failed", False)
 
 
 def _invalidate_lib_caches():
@@ -1121,6 +1325,7 @@ def _invalidate_lib_caches():
     _count_all_statuses.clear()
     _get_paginated_records.clear()
     _get_dedup_records.clear()
+    _get_all_records_cached.clear()
     st.session_state.pop("_export_rows", None)
     st.session_state.pop("_nv_lib_cache", None)
 
@@ -1484,14 +1689,31 @@ def _show_import_failures(failed_lines: list, reasons: dict):
 # ---------- 缩略图服务端代理 ----------
 # 浏览器（尤其国内网络）常常直连不了 YouTube 图床 i.ytimg.com，
 # 改成服务器端下载、base64 内嵌到页面里；云上服务器在海外，必然可达。
-_THUMB_CACHE: dict = {}
-_THUMB_DEAD = False
+_THUMB_CACHE: dict = {}     # url -> (data_uri, 失败后允许重试的时间戳)；成功记 0
+_THUMB_FAIL_RETRY = 600     # 抓失败的封面 10 分钟后重试（图床抖动 / 视频刚上传没出图）
+_THUMB_MAX = 800            # 上限：base64 图很占内存，长会话不能无限涨
+_THUMB_DEAD_UNTIL = 0.0     # 整批抓不到时的冷却，到期后再试，而不是永久关掉
+
+
+def _thumb_cached_uri(url):
+    """缓存里可用的那条 uri（失败项过期后视为没有）"""
+    hit = _THUMB_CACHE.get(url)
+    if not hit:
+        return None
+    uri, retry_at = hit
+    if uri is None and retry_at and time.time() < retry_at:
+        return None
+    return uri
+
 
 def _thumb_data_uris(urls: list) -> list:
-    global _THUMB_DEAD
-    if _THUMB_DEAD:
+    global _THUMB_DEAD_UNTIL
+    now = time.time()
+    if now < _THUMB_DEAD_UNTIL:
         return [None for _ in urls]
-    todo = [u for u in urls if u and u not in _THUMB_CACHE]
+    todo = [u for u in urls if u and (u not in _THUMB_CACHE
+                                      or (_THUMB_CACHE[u][0] is None
+                                          and now >= _THUMB_CACHE[u][1]))]
     if todo:
         def _fetch(u):
             for verify in (True, False):
@@ -1504,10 +1726,16 @@ def _thumb_data_uris(urls: list) -> list:
             return u, None
         with ThreadPoolExecutor(max_workers=10) as ex:
             for u, uri in ex.map(_fetch, todo):
-                _THUMB_CACHE[u] = uri
-        if all(_THUMB_CACHE.get(u) is None for u in todo):
-            _THUMB_DEAD = True  # 服务器也够不到图床，后续直接跳过，不拖慢页面
-    return [_THUMB_CACHE.get(u) for u in urls]
+                _THUMB_CACHE[u] = (uri, 0 if uri else now + _THUMB_FAIL_RETRY)
+        if all(_THUMB_CACHE.get(u, (None, 0))[0] is None for u in todo):
+            # 这批一张都没抓到，说明服务器也够不到图床：冷却 10 分钟，期间不再拖慢页面
+            _THUMB_DEAD_UNTIL = now + _THUMB_FAIL_RETRY
+        if len(_THUMB_CACHE) > _THUMB_MAX:
+            for k in [k for k, v in list(_THUMB_CACHE.items()) if v[0] is None][:300]:
+                _THUMB_CACHE.pop(k, None)
+            if len(_THUMB_CACHE) > _THUMB_MAX:
+                _THUMB_CACHE.clear()   # 成功项也堆爆了就整体重来，命中率让位给内存
+    return [_thumb_cached_uri(u) for u in urls]
 
 
 def _render_result_card(ch: dict, rank: int, key_prefix: str):
@@ -1639,8 +1867,8 @@ def _render_result_card(ch: dict, rank: int, key_prefix: str):
                     _ok_m = _db_m.update_status(ch["channel_id"], "已发邮件")
                     if _ok_m:
                         # 已在库再发邮件：归属也覆盖成当前登录人（Phase 2）
-                        _db_m.stamp_recruiter(ch["channel_id"],
-                                              st.session_state.user_name)
+                        _stamp_owner(_db_m, ch["channel_id"], st.session_state.user_name,
+                                     ch.get("channel_name", ""))
                         # 弹窗里手填过邮箱、但档案里还是空的场合：顺手补上
                         _ml = _norm_email_list(ch.get("emails"))
                         if _ml:
@@ -1650,8 +1878,8 @@ def _render_result_card(ch: dict, rank: int, key_prefix: str):
                 elif _db_m.add_influencer(ch, st.session_state.user_name):
                     _ok_m = _db_m.update_status(ch["channel_id"], "已发邮件")
                     if _ok_m:
-                        _db_m.stamp_recruiter(ch["channel_id"],
-                                              st.session_state.user_name)
+                        _stamp_owner(_db_m, ch["channel_id"], st.session_state.user_name,
+                                     ch.get("channel_name", ""))
             else:
                 # 本地模式：已在库则改状态，不在库则新增
                 _hit = [lr for lr in st.session_state.local_db if lr.get("channel_id") == ch["channel_id"]]
@@ -1749,6 +1977,8 @@ with st.sidebar:
 
     chosen = st.selectbox("你是谁？", options, index=default_idx, key="who_select")
     st.caption("👆 老成员：直接点开选自己的名字；新成员：选「我是新成员」")
+    # 「记住我」的结果提示放这里：点完会跳回下拉框选中态，写在新成员分支里永远渲染不到
+    _render_flash("side_name")
 
     if chosen == NEW:
         new_name = st.text_input("输入你的名字", key="new_name_input",
@@ -1756,14 +1986,22 @@ with st.sidebar:
         st.caption("✍️ 只有第一次用才需要输，点下面「记住我」后，下次直接选名字")
         if st.button("✅ 记住我", key="save_name", use_container_width=True):
             if new_name.strip():
+                _added = True
                 if db_for_members:
-                    db_for_members.add_member(new_name.strip())
+                    _added = db_for_members.add_member(new_name.strip())
                 st.session_state.user_name = new_name.strip()
                 st.query_params["u"] = new_name.strip()
                 # 清空控件记忆，让下拉框回到"已选中"状态
                 for k in ("who_select", "new_name_input"):
                     if k in st.session_state:
                         del st.session_state[k]
+                if _added:
+                    _flash(f"✅ 已记住「{new_name.strip()}」，下次直接选名字",
+                           "success", "side_name")
+                else:
+                    # 名单没写进去却照样报成功，下次打开她又不在下拉框里
+                    _flash(f"⚠️ 这次能用「{new_name.strip()}」，但团队名单没写进去"
+                           "（网络问题），下次还得重新输入", "warning", "side_name")
                 st.rerun()
             else:
                 st.warning("先输入名字哦")
@@ -1776,13 +2014,14 @@ with st.sidebar:
     if db_for_members and members:
         with st.expander("🗑️ 删除名单里的名字"):
             st.caption("只把名字从下拉框移除；她挖到的网红仍留在库里。想把数据转到新名字下，用下面的「改名字」。")
+            _render_flash("side_del")
             removable = [m for m in members if m != st.session_state.user_name]
             if removable:
                 del_names = st.multiselect("选要删的名字（可多选）", removable, key="del_members")
                 if st.button("🗑️ 删除选中的名字", key="del_members_btn", use_container_width=True):
                     if del_names:
                         if db_for_members.remove_members(del_names):
-                            st.success(f"已删除：{' / '.join(del_names)}")
+                            _flash(f"已删除：{' / '.join(del_names)}", "success", "side_del")
                             st.rerun()
                         else:
                             st.error("删除失败，请稍后再试")
@@ -1793,6 +2032,7 @@ with st.sidebar:
 
         with st.expander("✏️ 改名字"):
             st.caption("改名后，旧名下挖到的网红和个人设置会一起搬到新名字下")
+            _render_flash("side_ren")
             ren_old = st.selectbox("改谁的名字", members, key="ren_old")
             ren_new = st.text_input("新名字", key="ren_new", placeholder="输入新名字")
             if st.button("✏️ 确认改名", key="ren_btn", use_container_width=True):
@@ -1805,7 +2045,8 @@ with st.sidebar:
                     for k in ("ren_old", "ren_new", "who_select"):
                         if k in st.session_state:
                             del st.session_state[k]
-                    st.success(f"已改成「{new_stripped}」，旧名下的网红和设置也搬好了")
+                    _flash(f"已改成「{new_stripped}」，旧名下的网红和设置也搬好了",
+                           "success", "side_ren")
                     st.rerun()
                 else:
                     st.error(err)
@@ -1861,7 +2102,8 @@ with st.sidebar:
     st.markdown("#### 🔑 YouTube API Key")
 
     # 浏览器记忆组件：Key 只存在你自己电脑的浏览器里，不上传服务器/数据库
-    _ls = LocalStorage(key="yt_key_store")
+    # 用有界等待的封装，组件加载不出来时最多等 2 秒，不会把整页卡成白屏
+    _ls = _browser_store("yt_key_store")
     _stored_key = _ls.getItem("yt_api_key")
     # 打开页面时：浏览器里记住过 Key 且当前还没填，就自动回填
     if _stored_key and not st.session_state.api_key:
@@ -1897,15 +2139,19 @@ with st.sidebar:
             st.session_state.quota = QuotaTracker()
             st.success("✅ Key 已应用，可以开始搜索了")
             if _yt_remember:
-                _ls.setItem("yt_api_key", api_key_input.strip(), key="do_remember")
-                st.success("✅ 已记住，以后打开自动填好")
+                if _ls.setItem("yt_api_key", api_key_input.strip(), key="do_remember") is not False:
+                    st.success("✅ 已记住，以后打开自动填好")
+                else:
+                    st.warning("⚠️ Key 本次已生效，但没存进浏览器，刷新后要重新粘贴。")
         else:
             st.warning("先粘贴 Key 再点哦")
     if _yt_forget:
-        _ls.deleteItem("yt_api_key", key="do_forget")
+        _cleared = _ls.deleteItem("yt_api_key", key="do_forget")
         st.session_state.api_key = ""
         st.session_state.quota = QuotaTracker()
-        st.warning("已忘掉，下次要重新粘贴")
+        st.warning("已忘掉，下次要重新粘贴" if _cleared is not False
+                   else "已清空本次的 Key，但浏览器记忆没加载出来，旧 Key 可能还在")
+    _ls_note("YouTube Key")
     st.caption("🔒 Key 只存在你自己浏览器，不上传服务器，全队互不影响 · 粘贴完记得点「应用」或「记住」")
 
     # ---------- 如何获取 API Key：点击展开看步骤 ----------
@@ -1926,7 +2172,7 @@ with st.sidebar:
     st.markdown("")
     st.markdown("#### 🟢 Naver API（Cafe/博客挖掘用）")
 
-    _ls_nv = LocalStorage(key="nv_key_store")
+    _ls_nv = _browser_store("nv_key_store")
     if not st.session_state.naver_id:
         st.session_state.naver_id = _ls_nv.getItem("nv_client_id") or ""
     if not st.session_state.naver_secret:
@@ -1969,20 +2215,27 @@ with st.sidebar:
             st.session_state.naver_proxy = _nv_proxy_in.strip()
             st.success("✅ Naver Key 已应用")
             if _nv_remember:
-                _ls_nv.setItem("nv_client_id", _nv_id_in.strip(), key="nv_do_remember1")
+                # 代理留空时 setItem 本来就会跳过，不能拿它的返回值判断成败
+                _nv_ok = _ls_nv.setItem("nv_client_id", _nv_id_in.strip(), key="nv_do_remember1")
                 _ls_nv.setItem("nv_client_secret", _nv_secret_in.strip(), key="nv_do_remember2")
-                _ls_nv.setItem("nv_proxy", _nv_proxy_in.strip(), key="nv_do_remember3")
-                st.success("✅ 已记住，以后刷新自动填好")
+                if _nv_proxy_in.strip():
+                    _ls_nv.setItem("nv_proxy", _nv_proxy_in.strip(), key="nv_do_remember3")
+                if _nv_ok is not False:
+                    st.success("✅ 已记住，以后刷新自动填好")
+                else:
+                    st.warning("⚠️ Naver Key 本次已生效，但没存进浏览器，刷新后要重新粘贴。")
         else:
             st.warning("先把 Client ID 和 Secret 都粘贴好再点哦")
     if _nv_forget:
-        _ls_nv.deleteItem("nv_client_id", key="nv_do_forget1")
+        _nv_clear = _ls_nv.deleteItem("nv_client_id", key="nv_do_forget1")
         _ls_nv.deleteItem("nv_client_secret", key="nv_do_forget2")
         _ls_nv.deleteItem("nv_proxy", key="nv_do_forget3")
         st.session_state.naver_id = ""
         st.session_state.naver_secret = ""
         st.session_state.naver_proxy = ""
-        st.warning("已忘掉，下次要重新粘贴")
+        st.warning("已忘掉，下次要重新粘贴" if _nv_clear is not False
+                   else "已清空本次的 Naver Key，但浏览器记忆没加载出来，旧 Key 可能还在")
+    _ls_note("Naver Key")
     st.caption("🔒 Key 只存在你自己浏览器，不上传服务器 · 免费 25,000 次/天 · 粘贴完记得点「应用」或「记住」")
 
     with st.expander("📖 如何申请 Naver Key？（免费，点我看步骤）"):
@@ -2175,9 +2428,13 @@ with tab_search:
         # 获取库中记录用于去重（只拉去重必需的轻量字段，避免全表传输）
         db = get_db()
         if db:
-            db_records = _get_dedup_records(
+            db_records, _dd_fail = _get_dedup_records(
                 st.session_state.supabase_url, st.session_state.supabase_key
             )
+            if _dd_fail:
+                _get_dedup_records.clear()   # 失败结果不能进缓存，下一次交互立刻重试
+                st.warning("⚠️ 这次没读到网红库，下面卡片上的「已在库」标记可能不准；"
+                           "重复入库不会写坏数据（会走更新），但看着会重复显示")
         else:
             db_records = st.session_state.local_db
 
@@ -2311,6 +2568,7 @@ with tab_search:
 
         # ---------- 搜索结果（和搜索同页展示） ----------
         _render_flash()
+        _render_owner_warn()
         if st.session_state.search_results:
             st.markdown("---")
             st.markdown("### 🎯 搜索结果")
@@ -2458,6 +2716,9 @@ def _library_fragment():
             st.success(_chg_msg)
         else:
             st.warning(_chg_msg)
+    # 批量刷新/批量删除的结果也走同一套：直接 st.success 再 st.rerun 会被这次重跑吃掉
+    _render_flash("libfrag")
+    _render_owner_warn()
 
     db = get_db()
 
@@ -2605,6 +2866,9 @@ def _library_fragment():
         status_counts, _counts_failed = _count_all_statuses(
             st.session_state.supabase_url, st.session_state.supabase_key,
         )
+        if _counts_failed:
+            # 失败的那次结果必须踢出缓存，否则恢复之前会一直显示"没连上"（ttl 180s）
+            _count_all_statuses.clear()
         total_count = status_counts.get("total", 0)
         if _counts_failed and st.session_state.get("_lib_last_counts"):
             # 数据库抖动：不能把「查失败」当「库是空的」，退回上次成功的统计
@@ -2652,15 +2916,14 @@ def _library_fragment():
             )
         with col_f2:
             st.multiselect(
-                "内容垂类(拍什么)", options=CONTENT_CATEGORY_TABLE,
-                default=[], placeholder="全部内容垂类",
+                "内容垂类(拍什么)", options=CONTENT_CATEGORY_TABLE, placeholder="全部内容垂类",
                 help="频道在拍什么内容（AI判定的17类）。老博主没跑过新版AI的暂时为空",
                 key="filter_ccat", on_change=_reset_db_page,
             )
         with col_f3:
             st.multiselect(
                 "带货垂类(卖什么)", options=AI_CATEGORY_TABLE + list(KW_LIB.keys()),
-                default=[], placeholder="全部带货垂类",
+                placeholder="全部带货垂类",
                 help="适合挂哪类商品链接（速卖通官方类目）。新博主由AI判定，老博主是原来的中文垂类",
                 key="filter_cat", on_change=_reset_db_page,
             )
@@ -2717,6 +2980,10 @@ def _library_fragment():
                 discoverer, user_name, sort_by, True, name_q,
             )
             _page_failed = _cnt_fail or _pg_fail
+            if _cnt_fail:
+                _count_records.clear()          # 失败结果不能进缓存（函数体内 clear 无效）
+            if _pg_fail:
+                _get_paginated_records.clear()
             if not _page_failed:
                 st.session_state["_lib_last_page"] = {
                     "records": records_page, "count": filtered_count}
@@ -2851,22 +3118,24 @@ def _library_fragment():
                 _db_b = get_db()
                 cids = list(_batch_sel)
                 reason = reason.strip()
-                rec_map_b = {}
-                if reason:
-                    all_recs_b = get_all_records() if _db_b else st.session_state.local_db
-                    rec_map_b = {r.get("channel_id", ""): r for r in all_recs_b}
                 if _db_b:
                     n = _db_b.batch_update_status(cids, new_status)
                     if reason:
                         for cid in cids:
-                            old = (rec_map_b.get(cid, {}).get("notes", "") or "")
+                            # 备注是覆盖式写入，现读库里最新那行（和单条改状态同一口径），
+                            # 不能用全表缓存，否则会盖掉队友刚写的备注
+                            latest = _db_b.get_record(cid)
+                            old = (latest.get("notes") or "") if latest else ""
                             _db_b.update_notes(cid, _append_reason(old, new_status, reason))
                     # Phase 2：批量标「已发邮件」= 本人对外触达，归属覆盖成当前登录人
                     if new_status == "已发邮件":
                         _who_b = (st.session_state.get("user_name") or "").strip()
                         if _who_b:
-                            for cid in cids:
-                                _db_b.stamp_recruiter(cid, _who_b)
+                            _lost_b = sum(1 for cid in cids
+                                          if not _stamp_owner(_db_b, cid, _who_b))
+                            if _lost_b:
+                                _owner_warn(f"{_lost_b} 人的状态改成了「已发邮件」，"
+                                            f"但归属没盖上「{_who_b}」（记录可能已被队友删除）")
                 else:
                     for lr in st.session_state.local_db:
                         if lr.get("channel_id") in _batch_sel:
@@ -2924,7 +3193,13 @@ def _library_fragment():
                     st.error("需要 API Key，请先在左侧填入后再刷新")
                 else:
                     user_name = st.session_state.get("user_name", "")
-                    all_recs = get_all_records() if db else st.session_state.local_db
+                    all_recs, _rf_fail = get_all_records_safe()
+                    if _rf_fail:
+                        # 读失败会让 sel_map 变空，所有人都会被当成"非自己挖掘"跳过 —— 那是假结论。
+                        # 不清空勾选，让用户看到提示后直接再点一次
+                        st.session_state["_status_change_msg"] = (
+                            "⚠️ 批量刷新已中止：这次没读到库（数据库或网络抖动），稍等片刻再点一次即可")
+                        st.rerun()
                     sel_map = {r.get("channel_id", ""): r for r in all_recs if r.get("channel_id") in _batch_sel}
                     own_cids = []
                     skipped_names = []
@@ -2958,9 +3233,10 @@ def _library_fragment():
                         summary += f"，跳过 {len(skipped_names)} 人（非自己挖掘）"
                     if failed_names:
                         summary += f"，失败 {len(failed_names)} 人"
-                    st.success(summary)
+                    _flash(summary, "success", "libfrag")
                     if failed_names:
-                        st.error("失败：" + "、".join(failed_names[:5]))
+                        _flash("刷新失败名单：" + "、".join(failed_names[:5]),
+                               "error", "libfrag")
                     st.rerun()
 
             # 批量删除（二次确认）
@@ -2981,7 +3257,14 @@ def _library_fragment():
                         _invalidate_lib_caches()
                         _clear_batch_selection()
                         st.session_state.pop("_batch_delete_confirm", None)
-                        st.success(f"🗑 已删除 {n} 人")
+                        if n:
+                            _flash(f"🗑 已删除 {n} 人" +
+                                   (f"，另有 {len(cids) - n} 人没删掉（可能已被队友移除）"
+                                    if n < len(cids) else ""),
+                                   "success" if n == len(cids) else "warning", "libfrag")
+                        else:
+                            _flash("⚠️ 一个都没删掉：网络或权限问题，刷新页面后重试",
+                                   "error", "libfrag")
                         st.rerun()
                 with dc2:
                     if st.button("取消", key="batch_cancel_del"):
@@ -3012,8 +3295,14 @@ def _library_fragment():
                         else:
                             _db_t = get_db()
                             _cids_t = list(_batch_sel)
+                            _collabs_note = ""
                             if _db_t:
                                 _n_t = _db_t.batch_update_discoverer(_cids_t, tf_target)
+                                # YTS 归属以合作表为准，不跟着改的话下一轮同步会把人转回去
+                                _nc = _db_t.sync_collabs_recruiters(_cids_t, tf_target)
+                                if _nc is None:
+                                    _collabs_note = ("；⚠️ YTS 合作表没同步上，"
+                                                     "下次打开网红库归属可能被改回去，请稍后再转一次")
                             else:
                                 for _lr in st.session_state.local_db:
                                     if _lr.get("channel_id") in _batch_sel:
@@ -3023,7 +3312,7 @@ def _library_fragment():
                             _clear_batch_selection()
                             st.session_state.pop("_batch_transfer_open", None)
                             _missing_t = len(_cids_t) - _n_t
-                            _msg_t = f"✅ 已将 {_n_t} 人转交给「{tf_target}」"
+                            _msg_t = f"✅ 已将 {_n_t} 人转交给「{tf_target}」" + _collabs_note
                             if _missing_t > 0:
                                 _msg_t += f"；另有 {_missing_t} 人没转成（可能已被队友删除）"
                             st.session_state["_status_change_msg"] = _msg_t
@@ -3035,7 +3324,11 @@ def _library_fragment():
 
             # 导出选中
             if do_batch_export:
-                all_recs = get_all_records() if db else st.session_state.local_db
+                all_recs, _bx_fail = get_all_records_safe()
+                if _bx_fail:
+                    # 读失败时 all_recs 是空表，不能报"选中的网红不在记录中"——那是数据没丢却被说成丢了
+                    st.error("这次没读到库（数据库或网络抖动），导出已中止。人还在库里，稍等再点一次即可")
+                    all_recs = []
                 sel_rows = []
                 for r in all_recs:
                     if r.get("channel_id") in _batch_sel:
@@ -3056,7 +3349,7 @@ def _library_fragment():
                         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         key="batch_download_btn",
                     )
-                else:
+                elif not _bx_fail:
                     st.info("选中的网红不在当前记录中（可能已被删除）")
 
             st.markdown("---")
@@ -3098,8 +3391,14 @@ def _library_fragment():
                                 st.toast("新负责人和现在的一样，不用转")
                             else:
                                 _ok_t = False
+                                _note_t = ""
                                 if _ts_db:
                                     _ok_t = _ts_db.batch_update_discoverer([_tcid], _tnew) == 1
+                                    if _ok_t:
+                                        # 同步改 YTS 合作表，否则下一轮 run_sync 按 collabs 把人转回去
+                                        if _ts_db.sync_collabs_recruiters([_tcid], _tnew) is None:
+                                            _note_t = ("；⚠️ YTS 合作表没同步上，"
+                                                       "归属可能被同步改回，请稍后再转一次")
                                 else:
                                     for _lr in st.session_state.local_db:
                                         if _lr.get("channel_id") == _tcid:
@@ -3108,7 +3407,8 @@ def _library_fragment():
                                 if _ok_t:
                                     _invalidate_lib_caches()
                                     st.session_state["_status_change_msg"] = (
-                                        f"✅ 「{_tr.get('channel_name', '')}」已转交给「{_tnew}」")
+                                        f"✅ 「{_tr.get('channel_name', '')}」已转交给「{_tnew}」"
+                                        + _note_t)
                                     st.rerun()
                                 else:
                                     st.toast("转移失败，请稍后再试")
@@ -3181,11 +3481,11 @@ def _library_fragment():
                             # 状态下拉（全状态：新发现 / 已发邮件 / 已引入 / 已拒绝 / 已淘汰）
                             # key 按频道ID存 + on_change 回调保存：批量改状态不会被残留旧值改回去
                             _ST_OPTS = ["新发现", "已发邮件", "已引入", "已拒绝", "已淘汰"]
-                            # 组件残值优先于 index：先用库里最新状态校准，外部同步改了状态不会显示旧值
-                            st.session_state[f"st_{_cid}"] = status
+                            # 组件残值优先于 index：先用库里最新状态校准，外部同步改了状态不会显示旧值。
+                            # 值只从 session_state 给，不传 index —— 两个都给时 Streamlit 会忽略 index 并告警
+                            st.session_state[f"st_{_cid}"] = status if status in _ST_OPTS else _ST_OPTS[0]
                             st.selectbox(
                                 "状态", _ST_OPTS,
-                                index=_ST_OPTS.index(status) if status in _ST_OPTS else 0,
                                 key=f"st_{_cid}", label_visibility="collapsed",
                                 on_change=_on_row_status_change, args=(_cid, rec, f"st_{_cid}"),
                             )
@@ -3272,11 +3572,11 @@ def _library_fragment():
                         _render_html(f'<span class="row-num">⭐ {score}</span>')
                     with r5:
                         _ST_OPTS_L = ["新发现", "已发邮件", "已引入", "已拒绝", "已淘汰"]
-                        # 组件残值优先于 index：先用库里最新状态校准，外部改了不会显示旧值
-                        st.session_state[f"lst_{_cid}"] = status
+                        # 组件残值优先于 index：先用库里最新状态校准，外部改了不会显示旧值。
+                        # 值只从 session_state 给，不传 index —— 两个都给时 Streamlit 会忽略 index 并告警
+                        st.session_state[f"lst_{_cid}"] = status if status in _ST_OPTS_L else _ST_OPTS_L[0]
                         st.selectbox(
                             "状态", _ST_OPTS_L,
-                            index=_ST_OPTS_L.index(status) if status in _ST_OPTS_L else 0,
                             key=f"lst_{_cid}", label_visibility="collapsed",
                             on_change=_on_row_status_change, args=(_cid, rec, f"lst_{_cid}"),
                         )
@@ -3322,17 +3622,26 @@ def _library_fragment():
         st.markdown("---")
         if st.button("📥 导出网红库 (Excel)", key="export_all_btn"):
             with st.spinner("正在整理全库数据…"):
-                all_records = get_all_records() if db else st.session_state.local_db
-            st.session_state["_export_rows"] = [{
-                "频道名": r.get("channel_name", ""), "链接": r.get("channel_url", ""),
-                "内容垂类": r.get("content_category", ""),
-                "可带货垂类": _cat_export_label(r.get("category", "")), "订阅量": r.get("subscribers", 0),
-                "评分": r.get("score_total", ""), "状态": r.get("status", ""),
-                "邮箱": r.get("emails", ""), "挖掘人": r.get("discovered_by", ""),
-                "备注": r.get("notes", ""), "添加日期": r.get("added_date", ""),
-                "发邮件日期": r.get("email_sent_date", ""),
-                "引入日期": r.get("introduced_date", ""),
-            } for r in all_records]
+                all_records, _ex_fail = get_all_records_safe()
+            if _ex_fail:
+                # 读失败时 all_records 是空表：写成空快照会让面板显示"库里暂时没有可导出的数据"，
+                # 像整库被清空了；这里宁可不出下载按钮，也不能给出一个空表
+                st.session_state.pop("_export_rows", None)
+                st.error("这次没读到库（数据库或网络抖动），导出已中止。数据没有丢，稍等再点一次即可")
+            else:
+                st.session_state["_export_rows"] = [{
+                    "频道名": r.get("channel_name", ""), "链接": r.get("channel_url", ""),
+                    "内容垂类": r.get("content_category", ""),
+                    "可带货垂类": _cat_export_label(r.get("category", "")), "订阅量": r.get("subscribers", 0),
+                    "评分": r.get("score_total", ""), "状态": r.get("status", ""),
+                    "邮箱": r.get("emails", ""), "挖掘人": r.get("discovered_by", ""),
+                    "备注": r.get("notes", ""), "添加日期": r.get("added_date", ""),
+                    "发邮件日期": r.get("email_sent_date", ""),
+                    # 历史脏数据里有人早就离开了「已引入」却还留着引入日期，
+                    # 导出只看当前状态，别让表里出现「已淘汰 + 有引入日期」这种自相矛盾的行
+                    "引入日期": (r.get("introduced_date", "")
+                                 if r.get("status") == "已引入" else ""),
+                } for r in all_records]
         if st.session_state.get("_export_rows") is not None:
             export_rows = st.session_state["_export_rows"]
             if export_rows:
@@ -3569,15 +3878,14 @@ def _nv_card_html(c: dict) -> str:
     """
 
 
-def _nv_existing_ids() -> set:
-    """Naver 独立表里已有的 channel_id（去重用，和 YouTube 库互不相干）"""
+def _nv_existing_ids() -> tuple[set, bool]:
+    """Naver 库里「还在库中」的 channel_id（去重用，和 YouTube 库互不相干）。
+    复用列表缓存，不再单独发一次全表请求；软删除的不算，否则移除后永远加不回来。"""
     db = get_naver_db()
-    if db:
-        try:
-            return db.get_channel_ids()
-        except Exception:
-            return set()
-    return {r.get("channel_id", "") for r in st.session_state.local_db_naver}
+    if not db:
+        return {r.get("channel_id", "") for r in st.session_state.local_db_naver}, False
+    recs, failed = _get_nv_lib_records()
+    return {r.get("channel_id", "") for r in recs if r.get("channel_id")}, failed
 
 
 def _nv_add_selected(selected: list) -> None:
@@ -3591,7 +3899,9 @@ def _nv_add_selected(selected: list) -> None:
         if not ready:
             _nv_table_guidance("add")
             return
-    existing = _nv_existing_ids()
+    existing, _dedup_failed = _nv_existing_ids()
+    if _dedup_failed:
+        st.warning("⚠️ 这次没读到 Naver 库，重复检查可能不准（已在库里的人可能被再加一次）。")
     fresh, dup = [], []
     _seen_fresh = set()
     for c in selected:
@@ -3646,7 +3956,10 @@ def _apply_nv_status_change(rec: dict, new_status: str) -> bool:
     cid = rec.get("channel_id", "")
     db = get_naver_db()
     if db:
-        return db.update_status(cid, new_status)
+        if not db.update_status(cid, new_status):
+            return False
+        _nv_cache_patch(cid, status=new_status)
+        return True
     for lr in st.session_state.local_db_naver:
         if lr.get("channel_id") == cid:
             _apply_status_date(lr, new_status)
@@ -3673,6 +3986,7 @@ def _on_nv_note_keystroke(cid: str):
     val = st.session_state.get(f"nvnt_{cid}", "")
     if db:
         db.update_notes(cid, val)
+        _nv_cache_patch(cid, notes=val)     # 就地同步缓存，别整库重读
     else:
         for lr in st.session_state.local_db_naver:
             if lr.get("channel_id") == cid:
@@ -3871,17 +4185,24 @@ with tab_naver:
 
         _ndb = get_naver_db()
         _nv_records = None
+        _nv_read_failed = False
         if _ndb:
             _ready2, _ = _nv_table_ready_cached()
             if _ready2:
-                _nv_records = _get_nv_lib_records()
+                _nv_records, _nv_read_failed = _get_nv_lib_records()
             else:
                 _nv_table_guidance("lib")
         else:
             _nv_records = list(st.session_state.local_db_naver)
 
         if _nv_records is not None:
-            if not _nv_records:
+            if _nv_read_failed and not _nv_records:
+                st.error("⚠️ 这次没读到 Naver 库（网络或权限问题）。"
+                         "下面显示「空」不代表真没有数据，刷新页面重试即可。")
+            elif _nv_read_failed:
+                st.warning("⚠️ 这次没读到 Naver 库最新数据，下面显示的是上一次的结果，"
+                           "刚做的改动可能还没体现，刷新页面重试。")
+            elif not _nv_records:
                 st.info("Naver 库还是空的——去「🔎 关键词挖掘」或「📋 手动名单」加几个人吧")
             else:
                 _n_total = len(_nv_records)
@@ -3976,14 +4297,27 @@ with tab_naver:
                             st.session_state.pop(f"_nv_del_{_cid}", None)
                             st.rerun()
                         if _sure:
+                            _del_ok = True
                             if _ndb:
-                                _ndb.remove(_cid)
+                                try:
+                                    _del_ok = bool(_ndb.remove(_cid))
+                                except Exception:
+                                    _del_ok = False
+                            if _del_ok:
+                                if _ndb:
+                                    _nv_cache_drop(_cid)
+                                else:
+                                    st.session_state.local_db_naver = [
+                                        r for r in st.session_state.local_db_naver
+                                        if r.get("channel_id") != _cid]
+                                st.session_state.pop(f"_nv_del_{_cid}", None)
+                                st.session_state["_nv_status_msg"] = f"🗑 已移除「{_name}」"
                             else:
-                                st.session_state.local_db_naver = [
-                                    r for r in st.session_state.local_db_naver
-                                    if r.get("channel_id") != _cid]
-                            st.session_state.pop(f"_nv_del_{_cid}", None)
-                            st.session_state["_nv_status_msg"] = f"🗑 已移除「{_name}」"
+                                # 移除没成却照样清缓存/报成功，就是「点了没反应」的那种失效
+                                st.session_state.pop(f"_nv_del_{_cid}", None)
+                                st.session_state["_nv_status_msg"] = (
+                                    f"⚠️ 「{_name}」没移除成功（网络或权限问题），"
+                                    "重新打开页面再试一次")
                             st.rerun()
 
 
