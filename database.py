@@ -5,6 +5,7 @@ Supabase 数据库模块
 
 from datetime import datetime
 import json
+import time
 from supabase import create_client, Client
 
 
@@ -16,6 +17,16 @@ def _emails_field(val) -> str:
     if isinstance(val, (list, tuple)):
         return ", ".join(str(v).strip() for v in val if str(v).strip())
     return ""
+
+
+def _status_write(new_status: str, now: str) -> dict:
+    """状态及其联写字段。离开「已引入」必须把 introduced_date 清掉：
+    否则导出表里 TA 既写着已淘汰又挂着引入日期，团队按引入日期统计就多出人来。"""
+    data = {"status": new_status, "status_date": now}
+    if new_status == "已发邮件":
+        data["email_sent_date"] = now
+    data["introduced_date"] = now if new_status == "已引入" else None
+    return data
 
 
 def _name_filter(q: str) -> str:
@@ -75,6 +86,9 @@ class InfluencerDB:
 
     TABLE_NAME = "influencers"
     MEMBERS_TABLE = "members"  # 团队成员名单（只存名字，方便下拉选择）
+    # 名单一轮渲染会被读 2~3 次（侧边栏、归属筛选、转交下拉），变动又极少，
+    # 所以缓存 60 秒；三个写方法会立刻让缓存失效，自己的改动仍是即时生效的
+    MEMBERS_CACHE_S = 60
     KEYWORDS_TABLE = "keywords"  # 团队自定义关键词库（可增删，全队共享）
     SETTINGS_TABLE = "user_settings"  # 个人筛选设置（每人一行，互不干扰）
 
@@ -89,6 +103,11 @@ class InfluencerDB:
         # 最近一次读取是否失败（区分「数据库抖动」和「真的空库」，
         # 失败时页面保留上次数据并提示，而不是显示 0 人）
         self.last_query_failed = False
+        # 最近一次 stamp_recruiter 在 YTS 合作表里匹配到的行数：
+        # 0=合作表里还没这个人（正常），-1=合作表那次写入失败（归属可能被同步改回）
+        self.last_collabs_matched = 0
+        # 成员名单缓存 (取回时刻, [名字])；(0.0, []) = 无缓存
+        self._members_cache = (0.0, [])
 
     # ============================================================
     # 查询
@@ -140,17 +159,29 @@ class InfluencerDB:
             return None
 
     def get_by_status(self, status: str) -> list[dict]:
-        """按状态查询"""
+        """按状态查询。
+        原来这里 eq("status", X) 之后又叠了一个 neq("status", "已删除")：查「已删除」时
+        两个条件互斥，永远返回空 —— 看起来跟"根本没人被删过"一模一样。
+        另外 select("*") 不翻页会被 PostgREST 的 1000 行上限静默截断。"""
+        if not status:
+            return []
         try:
-            result = (
-                self.client.table(self.TABLE_NAME)
-                .select("*")
-                .eq("status", status)
-                .neq("status", "已删除")
-                .execute()
-            )
-            return result.data or []
+            rows, start = [], 0
+            while True:
+                batch = (self.client.table(self.TABLE_NAME)
+                         .select("*")
+                         .eq("status", status)
+                         .order("id")
+                         .range(start, start + self.ROW_PAGE_SIZE - 1)
+                         .execute().data) or []
+                rows.extend(batch)
+                if len(batch) < self.ROW_PAGE_SIZE:
+                    break
+                start += self.ROW_PAGE_SIZE
+            self.last_query_failed = False
+            return rows
         except Exception:
+            self.last_query_failed = True
             return []
 
     def get_by_category(self, category: str) -> list[dict]:
@@ -326,18 +357,23 @@ class InfluencerDB:
     def get_channel_ids(self) -> set[str]:
         """获取库中所有频道ID（用于去重）"""
         try:
-            return {r["channel_id"] for r in
-                    self._select_all_rows("channel_id", exclude_deleted=False)}
+            rows = self._select_all_rows("channel_id", exclude_deleted=False)
+            self.last_query_failed = False
+            return {r["channel_id"] for r in rows}
         except Exception:
+            # 失败时必须留痕迹：调用方把「没读到」当成「库里没人」，会重复入库
+            self.last_query_failed = True
             return set()
 
     def exists(self, channel_id: str) -> bool:
-        """检查某频道是否已在库中"""
+        """检查某频道是否已在库中（软删除的不算——那行还在表里，但界面上看不见，
+        按"已存在"处理会让调用方去 update_status，把队友删掉的人悄悄复活）"""
         try:
             result = (
                 self.client.table(self.TABLE_NAME)
                 .select("channel_id")
                 .eq("channel_id", channel_id)
+                .neq("status", "已删除")
                 .execute()
             )
             return len(result.data or []) > 0
@@ -406,7 +442,30 @@ class InfluencerDB:
                 except Exception:
                     pass
             self.last_error = str(e)
+            # 撞唯一约束最常见的原因：该频道被队友「删除」过（软删，行还在表里）。
+            # 这种情况直接复活它，比报一句"添加失败：duplicate key"有用得多。
+            return self._revive_deleted(channel_data.get("channel_id", ""))
+
+    def _revive_deleted(self, channel_id: str) -> bool:
+        """把 status=已删除 的那行恢复成「新发现」；挖掘人保持原主，不跟着改。"""
+        if not channel_id:
             return False
+        now = datetime.now().strftime("%Y-%m-%d %H:%M")
+        try:
+            result = (
+                self.client.table(self.TABLE_NAME)
+                .update({"status": "新发现", "status_date": now, "last_checked": now,
+                         "introduced_date": None})
+                .eq("channel_id", channel_id)
+                .eq("status", "已删除")
+                .execute()
+            )
+            if len(result.data or []) >= 1:
+                self.last_error = None
+                return True
+        except Exception:
+            pass
+        return False
 
     def bulk_add(self, records: list[dict], discovered_by: str = "") -> int:
         """批量添加，返回成功数量"""
@@ -420,24 +479,27 @@ class InfluencerDB:
     # 更新
     # ============================================================
 
-    def update_status(self, channel_id: str, new_status: str) -> bool:
-        """更新网红状态"""
-        now = datetime.now().strftime("%Y-%m-%d %H:%M")
-        update_data = {
-            "status": new_status,
-            "status_date": now,
-        }
-        # 如果标记为"已发邮件"，记录发送日期
-        if new_status == "已发邮件":
-            update_data["email_sent_date"] = now
-        # 如果标记为"已引入"，记录引入日期
-        if new_status == "已引入":
-            update_data["introduced_date"] = now
-
+    def _exec_update(self, build, data: dict):
+        """执行 update。老库可能还没 introduced_date 列（建表 SQL 后加的），
+        带这个字段报错时去掉它再试一次 —— 不能因为列不存在就让改状态整个失败。
+        build 接收 data、返回已构造好的 query。"""
         try:
-            result = (
-                self.client.table(self.TABLE_NAME)
-                .update(update_data).eq("channel_id", channel_id).execute()
+            return build(dict(data)).execute()
+        except Exception:
+            stripped = {k: v for k, v in data.items() if k != "introduced_date"}
+            if len(stripped) == len(data):
+                raise
+            return build(stripped).execute()
+
+    def update_status(self, channel_id: str, new_status: str) -> bool:
+        """更新网红状态（离开「已引入」会一并清空引入日期）"""
+        now = datetime.now().strftime("%Y-%m-%d %H:%M")
+        update_data = _status_write(new_status, now)
+        try:
+            result = self._exec_update(
+                lambda d: (self.client.table(self.TABLE_NAME)
+                           .update(d).eq("channel_id", channel_id)),
+                update_data,
             )
             # 命中 0 行 = 记录已不存在（可能被别人删了），不能报成功
             return len(result.data or []) >= 1
@@ -529,18 +591,61 @@ class InfluencerDB:
         except Exception:
             return False
 
+    IN_CHUNK = 40   # in(channel_id,...) 拼在 URL 上，上百人一批会超限导致整批静默失败
+
+    def _bulk_update(self, data: dict, ids: list[str], table: str = None, decorate=None):
+        """分批执行 in_(channel_id) 更新。返回 (命中行数, 失败的批次数)。
+        老库可能还没有 introduced_date 列：带上它报错时就摘掉这一列重试该批。"""
+        tbl = table or self.TABLE_NAME
+        hit = errs = 0
+        ids = [str(x).strip() for x in ids if str(x or "").strip()]
+        for i in range(0, len(ids), self.IN_CHUNK):
+            chunk = ids[i:i + self.IN_CHUNK]
+            payload = dict(data)
+            for attempt in range(2):
+                try:
+                    query = self.client.table(tbl).update(payload).in_("channel_id", chunk)
+                    if decorate:
+                        query = decorate(query)
+                    res = query.execute()
+                    hit += len(res.data or [])
+                    break
+                except Exception:
+                    if attempt == 0 and "introduced_date" in payload:
+                        payload.pop("introduced_date")
+                        continue
+                    errs += 1
+                    break
+        return hit, errs
+
+    def sync_collabs_recruiters(self, channel_ids: list[str], actor: str):
+        """把 YTS 权威表 collabs 的 recruiter 一起改成同一个人。
+        转交必须两边一起改：run_sync 的归属回填以 collabs.recruiter 为准，只改本站
+        discovered_by 的话，下一次打开网红库（5 分钟冷却）就会被同步改回去。
+        返回 None=请求失败；否则返回实际改动的行数（0 行通常说明 TA 们不在合作表里，
+        那就没有被同步改回去的风险）。"""
+        cids = [str(c).strip() for c in (channel_ids or []) if str(c or "").strip()]
+        a = (actor or "").strip()
+        if not cids or not a:
+            return 0
+        hit, errs = self._bulk_update(
+            {"recruiter": a}, cids, table="collabs",
+            decorate=lambda q: q.eq("deleted", False).neq("stage", "已完成"),
+        )
+        return None if (errs and not hit) else hit
+
     def stamp_recruiter(self, channel_id: str, actor: str) -> bool:
         """Phase 2「发邮件即覆盖归属」：谁发邮件，谁就是这条频道的当前归属。
         同时刷新两处显示口径——
           1) 本站 influencers.discovered_by = actor；
           2) 同项目 YTS 权威表 collabs.recruiter = actor
              （只盖未删除、且未「已完成」的行，保留已闭环合作的历史归属不动）。
-        任一失败都不抛异常，返回是否至少成功写了 collabs。"""
+        返回值 = 本站归属是否写上（YTS 表有没有匹配行不算失败，那边没这个人而已）。"""
         cid = (channel_id or "").strip()
         a = (actor or "").strip()
         if not cid or not a:
             return False
-        self.set_discovered_by(cid, a)
+        ok_local = self.set_discovered_by(cid, a)
         try:
             result = (
                 self.client.table("collabs")
@@ -550,9 +655,11 @@ class InfluencerDB:
                 .neq("stage", "已完成")
                 .execute()
             )
-            return len(result.data or []) >= 0  # 无匹配行也算成功，交回同步兜底
+            # 0 行 = YTS 合作表里还没有这条合作（不是失败）；记下来供调用方决定是否提示
+            self.last_collabs_matched = len(result.data or [])
         except Exception:
-            return False
+            self.last_collabs_matched = -1        # 合作表没盖上：同步回来可能把归属改回去
+        return ok_local
 
     def update_last_checked(self, channel_id: str, still_active: bool, new_data: dict = None) -> bool:
         """复查后更新"""
@@ -864,7 +971,7 @@ class InfluencerDB:
         try:
             result = (
                 self.client.table(self.TABLE_NAME)
-                .update({"status": "已删除", "status_date": now})
+                .update(_status_write("已删除", now))
                 .eq("channel_id", channel_id)
                 .execute()
             )
@@ -877,52 +984,23 @@ class InfluencerDB:
         if not channel_ids:
             return 0
         now = datetime.now().strftime("%Y-%m-%d %H:%M")
-        update_data = {"status": new_status, "status_date": now}
-        if new_status == "已发邮件":
-            update_data["email_sent_date"] = now
-        if new_status == "已引入":
-            update_data["introduced_date"] = now
-        try:
-            result = (
-                self.client.table(self.TABLE_NAME)
-                .update(update_data)
-                .in_("channel_id", channel_ids)
-                .execute()
-            )
-            return len(result.data or [])
-        except Exception:
-            return 0
+        hit, _errs = self._bulk_update(_status_write(new_status, now), channel_ids)
+        return hit
 
     def batch_update_discoverer(self, channel_ids: list[str], new_discoverer: str) -> int:
         """批量转移挖掘人（换负责人），返回成功更新的数量"""
         if not channel_ids:
             return 0
-        try:
-            result = (
-                self.client.table(self.TABLE_NAME)
-                .update({"discovered_by": new_discoverer})
-                .in_("channel_id", channel_ids)
-                .execute()
-            )
-            return len(result.data or [])
-        except Exception:
-            return 0
+        hit, _errs = self._bulk_update({"discovered_by": new_discoverer}, channel_ids)
+        return hit
 
     def batch_remove(self, channel_ids: list[str]) -> int:
         """批量删除（软删除：状态改为「已删除」），返回成功删除的数量"""
         if not channel_ids:
             return 0
         now = datetime.now().strftime("%Y-%m-%d %H:%M")
-        try:
-            result = (
-                self.client.table(self.TABLE_NAME)
-                .update({"status": "已删除", "status_date": now})
-                .in_("channel_id", channel_ids)
-                .execute()
-            )
-            return len(result.data or [])
-        except Exception:
-            return 0
+        hit, _errs = self._bulk_update(_status_write("已删除", now), channel_ids)
+        return hit
 
     # ============================================================
     # 成员名单
@@ -930,6 +1008,10 @@ class InfluencerDB:
 
     def get_members(self) -> list[str]:
         """获取所有团队成员名字（按加入顺序）"""
+        cache = getattr(self, "_members_cache", None)
+        now = time.time()
+        if cache and (now - cache[0]) < self.MEMBERS_CACHE_S:
+            return list(cache[1])
         try:
             result = (
                 self.client.table(self.MEMBERS_TABLE)
@@ -937,9 +1019,18 @@ class InfluencerDB:
                 .order("id")
                 .execute()
             )
-            return [r["name"] for r in (result.data or []) if r.get("name")]
+            names = [r["name"] for r in (result.data or []) if r.get("name")]
         except Exception:
-            return []
+            # 读失败时退回上一次的结果，绝不把「没读到」当成「名单空了」；
+            # 同时把缓存标成过期，下一轮渲染立刻重试，恢复后马上能拿到新名单
+            stale = list(cache[1]) if cache else []
+            self._members_cache = (0.0, stale)
+            return stale
+        self._members_cache = (now, names)
+        return list(names)
+
+    def _members_cache_clear(self) -> None:
+        self._members_cache = (0.0, [])
 
     def add_member(self, name: str) -> bool:
         """添加新成员（名字已存在则视为成功）"""
@@ -952,6 +1043,7 @@ class InfluencerDB:
             self.client.table(self.MEMBERS_TABLE).insert(
                 {"name": name, "joined_at": datetime.now().strftime("%Y-%m-%d %H:%M")}
             ).execute()
+            self._members_cache_clear()
             return True
         except Exception:
             return False
@@ -963,6 +1055,7 @@ class InfluencerDB:
             return True
         try:
             self.client.table(self.MEMBERS_TABLE).delete().in_("name", names).execute()
+            self._members_cache_clear()
             return True
         except Exception:
             return False
@@ -985,6 +1078,7 @@ class InfluencerDB:
             self.client.table(self.MEMBERS_TABLE).update({"name": new_name}).eq("name", old_name).execute()
         except Exception:
             return False, "改名失败，请稍后再试"
+        self._members_cache_clear()
         # 旧名下的数据搬家（个别失败不影响改名主流程）
         try:
             self.client.table(self.TABLE_NAME).update({"discovered_by": new_name}).eq("discovered_by", old_name).execute()
