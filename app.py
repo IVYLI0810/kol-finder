@@ -174,6 +174,7 @@ from youtube_api import (
     split_main_pending, split_line_date, split_line_meta, parse_import_excel,
 )
 from ai_analyzer import (analyze_channels, ai_ready, AI_CATEGORY_TABLE, CATEGORY_EN_MAP, DASHSCOPE_MODEL,
+                         AI_CLASSIFY_MODEL, AI_CONCURRENCY,
                          CONTENT_CATEGORY_TABLE, generate_keywords, generate_bd_email_ai)
 from naver_api import (naver_ready, mine_by_keyword, resolve_manual_list, naver_scores,
                        refresh_naver_record, get_blog_stats, parse_blog_id)
@@ -4386,7 +4387,10 @@ with tab_settings:
         st.markdown("")
         st.markdown("#### ⚖️ 评分权重（总分100）")
         if ai_ready():
-            st.caption(f"🤖 AI分析已配置（{DASHSCOPE_MODEL}）：挖掘完成后自动判定垂类、打相关度、出标签")
+            _light = ("" if AI_CLASSIFY_MODEL == DASHSCOPE_MODEL
+                      else f"，判定用 {AI_CLASSIFY_MODEL}（更快）")
+            st.caption(f"🤖 AI分析已配置（写信用 {DASHSCOPE_MODEL}{_light}，{AI_CONCURRENCY} 路并发）："
+                       "挖掘完成后自动判定垂类、打相关度、出标签")
         else:
             st.caption("🤖 AI分析未配置：挖掘照常可用，垂类相关度按中性50分计")
         weights = {**DEFAULT_CONFIG["weights"], **config.get("weights", {})}
