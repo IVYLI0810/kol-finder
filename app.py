@@ -186,6 +186,18 @@ def _cat_export_label(cat) -> str:
     en = CATEGORY_EN_MAP.get(cat, "")
     return f"{cat}（{en}）" if en else cat
 
+_XLSX_ILLEGAL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def _xlsx_df(rows) -> "pd.DataFrame":
+    """导出用的 DataFrame。YouTube 频道简介/视频标题里偶尔混着控制字符，openpyxl 一碰到
+    就抛 IllegalCharacterError，整张表导不出来（页面直接崩）；这里在进表之前逐格抹掉，
+    顺带把超长格子截到 Excel 的 32767 字符上限。
+    清洗放在建 DataFrame 之前：新版 pandas 的字符串列不是 object dtype，
+    建完表再按 dtype 挑列会漏掉真正带脏字符的那几列。"""
+    return pd.DataFrame([{k: (_XLSX_ILLEGAL.sub("", v)[:32767] if isinstance(v, str) else v)
+                          for k, v in r.items()} for r in rows])
+
 # ============================================================
 # 团队公共库配置（写死在代码里，所有人共用，不用每次填）
 # Supabase 的 anon key 是设计成可以公开的，只能读写咱们建的表，放心。
@@ -2683,7 +2695,7 @@ with tab_search:
                             "代表视频": " / ".join(ch.get("recent_titles", [])[:3]),
                         })
                     buffer = BytesIO()
-                    pd.DataFrame(export_data).to_excel(buffer, index=False, engine="openpyxl")
+                    _xlsx_df(export_data).to_excel(buffer, index=False, engine="openpyxl")
                     st.download_button(
                         "📥 导出结果 (Excel)", data=buffer.getvalue(),
                         file_name=f"搜索结果_{datetime.now().strftime('%Y%m%d_%H%M')}.xlsx",
@@ -3343,7 +3355,7 @@ def _library_fragment():
                         })
                 if sel_rows:
                     buf = BytesIO()
-                    pd.DataFrame(sel_rows).to_excel(buf, index=False, engine="openpyxl")
+                    _xlsx_df(sel_rows).to_excel(buf, index=False, engine="openpyxl")
                     st.download_button(
                         "⬇️ 点击下载选中网红 Excel", data=buf.getvalue(),
                         file_name=f"网红库_选中{len(sel_rows)}人_{datetime.now().strftime('%Y%m%d')}.xlsx",
@@ -3647,7 +3659,7 @@ def _library_fragment():
             export_rows = st.session_state["_export_rows"]
             if export_rows:
                 buffer = BytesIO()
-                pd.DataFrame(export_rows).to_excel(buffer, index=False, engine="openpyxl")
+                _xlsx_df(export_rows).to_excel(buffer, index=False, engine="openpyxl")
                 st.download_button(
                     "⬇️ 点我下载文件", data=buffer.getvalue(),
                     file_name=f"网红库_{datetime.now().strftime('%Y%m%d')}.xlsx",
