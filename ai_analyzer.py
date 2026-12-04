@@ -564,6 +564,19 @@ def _build_prompt(briefs: list[dict]) -> str:
 {payload}"""
 
 
+def _err_hint(body: str) -> str:
+    """把接口返回里的原因摘出来附在错误文案上。只报「HTTP 400」的话，线上根本猜不出
+    到底是模型名不对、还是内容超长被拒。"""
+    try:
+        d = json.loads(body or "")
+        err = d.get("error") if isinstance(d.get("error"), dict) else {}
+        msg = err.get("message") or d.get("message") or d.get("code") or ""
+    except (ValueError, AttributeError):
+        msg = ""
+    msg = " ".join(str(msg).split())
+    return f"：{msg[:90]}" if msg else ""
+
+
 def _call_qwen(prompt: str, timeout: int = 90, model: str = "") -> tuple[str, str]:
     """调用 qwen，返回 (回复文本, 错误原因)。错误原因为空=成功。
     带重试；本机证书链异常时自动降级为不校验证书。
@@ -617,16 +630,35 @@ def _call_qwen(prompt: str, timeout: int = 90, model: str = "") -> tuple[str, st
                 last_err = "AI返回格式异常"
         elif resp.status_code == 401:
             return "", "AI Key无效（401），检查百炼凭证"
+        elif resp.status_code in (400, 403, 404):
+            # 模型名不对、参数不合规、或「用完即停」把耗尽额度的模型锁死（403），
+            # 都属于重试也不会自己好的硬错，直接返回，别白等三轮退避
+            return "", f"AI接口异常（HTTP {resp.status_code}）{_err_hint(resp.text)}"
         elif resp.status_code == 429:
             last_err = "AI接口限流（429）"
         else:
-            last_err = f"AI接口异常（HTTP {resp.status_code}）"
+            last_err = f"AI接口异常（HTTP {resp.status_code}）{_err_hint(resp.text)}"
 
         if attempt < 2:
             # 限流要退得久一点，且随重试次数递增，否则几个并发线程会一起撞墙
             time.sleep(min(6.0 * (attempt + 1), 15) if "限流" in last_err
                        else 1.5 * (attempt + 1))
     return "", last_err or "AI调用失败"
+
+
+_LIGHT_FALLBACKS: list[str] = []  # 本次运行里轻量模型被拒的记录，用于在提示里说清换了模型
+
+
+def _classify_call(prompt: str) -> tuple[str, str]:
+    """判定用调用。免费模型出这几种错都不是"重试能好"的，当场换写信模型重试：
+      400/404 模型名不对或没开通；403 开了「用完即停」且该模型 100 万额度已耗尽。
+    不兜底的话，一个模型名或一份额度就能让整批博主静默变成「待判定」。"""
+    content, err = _call_qwen(prompt, 90, AI_CLASSIFY_MODEL)
+    if err and any(c in err for c in ("HTTP 400", "HTTP 403", "HTTP 404")) \
+            and AI_CLASSIFY_MODEL != DASHSCOPE_MODEL:
+        _LIGHT_FALLBACKS.append(err)
+        content, err = _call_qwen(prompt, 90, DASHSCOPE_MODEL)
+    return content, err
 
 
 def _set_neutral(ch: dict):
@@ -667,6 +699,7 @@ def analyze_channels(channels: list[dict], status_cb=None,
     ok_count, fail_count = 0, 0
     batches = [channels[i:i + batch_size] for i in range(0, len(channels), batch_size)]
     errors = []
+    del _LIGHT_FALLBACKS[:]
 
     def _apply(bi: int, content: str, err: str):
         """把一批的 AI 回复落到频道 dict 上。只在主线程调用，避免多线程写同一份数据。"""
@@ -719,7 +752,7 @@ def analyze_channels(channels: list[dict], status_cb=None,
         for bi, batch in enumerate(batches):
             _say(f"🤖 AI 正在判定内容垂类与带货垂类（{bi + 1}/{len(batches)} 批）…")
             briefs = [_channel_brief(ch, i) for i, ch in enumerate(batch)]
-            _apply(bi, *_call_qwen(_build_prompt(briefs), model=AI_CLASSIFY_MODEL))
+            _apply(bi, *_classify_call(_build_prompt(briefs)))
     else:
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="ai") as ex:
             futs = {}
@@ -727,7 +760,7 @@ def analyze_channels(channels: list[dict], status_cb=None,
                 # 组装 prompt 留在主线程做：worker 只碰网络，不去读共享的频道 dict
                 briefs = [_channel_brief(ch, i) for i, ch in enumerate(batch)]
                 prompt = _build_prompt(briefs)
-                futs[ex.submit(_call_qwen, prompt, 90, AI_CLASSIFY_MODEL)] = bi
+                futs[ex.submit(_classify_call, prompt)] = bi
             done = 0
             for fut in as_completed(futs):
                 bi = futs[fut]
@@ -745,6 +778,10 @@ def analyze_channels(channels: list[dict], status_cb=None,
         note = f"AI分析失败（{errors[0] if errors else '未知原因'}），本次按中性分处理"
     else:
         note = f"AI分析部分完成：{ok_count} 个成功，{fail_count} 个失败按中性分处理"
+    if _LIGHT_FALLBACKS:
+        _why = ("免费额度已耗尽（开了「用完即停」）" if "HTTP 403" in _LIGHT_FALLBACKS[0]
+                else "模型名不可用")
+        note += f"（判定模型 {AI_CLASSIFY_MODEL} {_why}，已自动改用 {DASHSCOPE_MODEL}）"
     return ok_count, fail_count, note
 
 
