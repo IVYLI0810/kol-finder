@@ -19,8 +19,10 @@ import concurrent.futures as cf
 import csv
 import json
 import os
+import random
 import re
 import sys
+import threading
 import time
 import urllib.parse
 from datetime import datetime, timezone
@@ -133,22 +135,81 @@ def parse_subs(raw):
     return None
 
 
-def get(url, params=None, tries=3):
+# ------------------------------------------------- 反封号三件套（进程内共享）
+# 1) 缓存：同一个搜索页/RSS 在 TTL 内只抓一次（多人复用同一份，不重复打 YouTube）
+# 2) 限速：两次请求之间强制最小间隔 + 随机抖动，避免固定节奏被识别成机器人
+# 3) 熔断：连续失败或收到 403/429 就停手若干小时，不再重试（重试风暴才是封号主因）
+FETCH_CACHE = {}
+STATE = {"last": 0.0, "fails": 0, "cooldown_until": 0.0, "blocked": "", "hits": 0, "reqs": 0}
+LOCK = threading.Lock()
+CACHE_TTL = float(os.environ.get("KF_CACHE_TTL", 3600))
+MIN_INTERVAL = float(os.environ.get("KF_MIN_INTERVAL", 1.2))
+COOLDOWN_HOURS = float(os.environ.get("KF_COOLDOWN_HOURS", 6))
+HTTP_TIMEOUT = float(os.environ.get("KF_HTTP_TIMEOUT", 20))
+
+
+def _ckey(url, params):
+    return url + "?" + urllib.parse.urlencode(sorted((params or {}).items()))
+
+
+def breaker_status():
+    """(是否熔断中, 剩余秒, 触发原因)"""
+    left = STATE["cooldown_until"] - time.time()
+    return left > 0, max(0, int(left)), STATE["blocked"]
+
+
+def reset_breaker():
+    STATE.update(cooldown_until=0.0, fails=0, blocked="")
+
+
+def fetch_stats():
+    return dict(STATE)
+
+
+def _trip(reason):
+    STATE["fails"] += 1
+    hard = any(k in reason for k in ("403", "429"))
+    if hard or STATE["fails"] >= 3:
+        STATE["cooldown_until"] = time.time() + COOLDOWN_HOURS * 3600
+        STATE["blocked"] = reason
+        print(f"    ⛔ 熔断 {COOLDOWN_HOURS:g} 小时（{reason}）：停止一切抓取，避免被 YouTube 封 IP",
+              file=sys.stderr)
+    else:
+        print(f"    ⚠ 抓取失败 {STATE['fails']}/3（{reason}）", file=sys.stderr)
+
+
+def get(url, params=None, tries=2):
+    """所有出网都走这里：带缓存、限速、熔断。返回 None 表示这条路走不通。"""
+    if time.time() < STATE["cooldown_until"]:
+        return None                                  # 熔断中：一个请求都不发
+    key = _ckey(url, params)
+    hit = FETCH_CACHE.get(key)
+    if hit and time.time() - hit[0] < CACHE_TTL:
+        STATE["hits"] += 1
+        return hit[1]
+    with LOCK:
+        wait = MIN_INTERVAL - (time.time() - STATE["last"])
+        if wait > 0:
+            time.sleep(wait + random.uniform(0, 0.5))
+        STATE["last"] = time.time()
+    STATE["reqs"] += 1
     for i in range(tries):
         try:
-            r = requests.get(url, params=params, headers=UA, timeout=45)
+            r = requests.get(url, params=params, headers=UA, timeout=HTTP_TIMEOUT)
         except requests.RequestException as e:
-            if i == tries - 1:
-                print(f"    网络失败 {e.__class__.__name__}", file=sys.stderr)
-                return None
-            time.sleep(1.5 * (i + 1))
-            continue
+            _trip(f"网络失败 {e.__class__.__name__}")
+            return None
         if r.status_code == 200:
+            STATE["fails"] = 0
+            FETCH_CACHE[key] = (time.time(), r.text)
             return r.text
         if r.status_code in (403, 429):
-            print(f"    HTTP {r.status_code}：当前 IP 被 YouTube 拦，换网络或退回 API 路线", file=sys.stderr)
+            _trip(f"HTTP {r.status_code}")
             return None
-        time.sleep(1.0 * (i + 1))
+        if i == tries - 1:
+            _trip(f"HTTP {r.status_code}")
+            return None
+        time.sleep(1.5 * (i + 1))
     return None
 
 
@@ -195,9 +256,10 @@ def fetch_video_page(word, sp):
     return dict.fromkeys(ids), titles
 
 
-def recall(words, variants_extra, per_word_variants, pause):
+def recall(words, variants_extra, per_word_variants, pause, max_pages=24):
     """母词 × 变体 × {频道页, 视频-最新, 视频-相关} 全量召回，按频道号合并去重。"""
     pool = {}
+    pages = 0
 
     def add(cid, src, kw, name="", subs=None, title=""):
         if not cid:
@@ -218,6 +280,12 @@ def recall(words, variants_extra, per_word_variants, pause):
             (variants_extra.get(base) or []) + [f"{base} {s}" for s in DEFAULT_VARIANTS[:per_word_variants]]))
         print(f"\n[L1] 母词 {base}  变体 {len(vs)} 个：{', '.join(vs)}")
         for q in [base] + vs:
+            if pages >= max_pages:
+                print(f"[L1] 已达页数上限 {max_pages}，停止召回（防封号）")
+                return pool
+            if breaker_status()[0]:
+                print("[L1] 熔断中，停止召回")
+                return pool
             ch = fetch_channel_page(q)
             for cid, info in ch.items():
                 add(cid, "频道页", q, info["name"], info["subs"])
@@ -227,7 +295,9 @@ def recall(words, variants_extra, per_word_variants, pause):
             r, rt = fetch_video_page(q, "")
             for cid in r:
                 add(cid, "视频-相关", q, title=rt[0] if rt else "")
-            print(f"     {q:18s} 频道页{len(ch):3d}  最新{len(d):3d}  相关{len(r):3d}  累计池 {len(pool)}")
+            pages += 3
+            print(f"     {q:18s} 频道页{len(ch):3d}  最新{len(d):3d}  相关{len(r):3d}  "
+                  f"累计池 {len(pool)}｜已用 {pages}/{max_pages} 页")
             time.sleep(pause)
     return pool
 
@@ -458,7 +528,8 @@ def main():
     ap.add_argument("--loose-root", action="store_true", help="垂类词没命中时只标记，不淘汰")
     ap.add_argument("--api-key", default=os.environ.get("YOUTUBE_API_KEY", ""),
                     help="给了就用 channels.list 补订阅数（每 50 个 1 unit）")
-    ap.add_argument("--workers", type=int, default=6)
+    ap.add_argument("--workers", type=int, default=3)
+    ap.add_argument("--max-pages", type=int, default=24, help="单次最多抓几个搜索页（3 页/词，防封号）")
     ap.add_argument("--ids", default="",
                     help="跳过 L1 召回，直接体检这些频道ID（文件，一行一个/URL 混排均可）")
     args = ap.parse_args()
@@ -494,7 +565,7 @@ def main():
         fresh = pool
         print(f"[L1] 指定 ID 模式：跳过召回，直接体检 {len(fresh)} 个频道（0 API 配额）")
     else:
-        pool = recall(words, vmap, args.variant_rounds, args.pause)
+        pool = recall(words, vmap, args.variant_rounds, args.pause, args.max_pages)
         for v in pool.values():
             v["roots"] = roots_for(v["kw"])
         fresh = {c: v for c, v in pool.items() if c not in seen}
@@ -598,7 +669,11 @@ def main():
         tally[key] = tally.get(key, 0) + 1
     for k, v in sorted(tally.items(), key=lambda t: -t[1]):
         print(f"  {v:4d}  {k}")
-    print(f"\n清单：{csv_path}\n粘贴用（{len(kept)} 行，直接进「📥 批量导入」）：{paste_path}")
+    fs = fetch_stats()
+    trip, left, why_block = breaker_status()
+    print(f"\n抓取统计：实发 {fs['reqs']} 次｜命中缓存 {fs['hits']} 次｜"
+          f"熔断{'中（' + why_block + f'，剩 {left//60} 分钟）' if trip else '未触发'}")
+    print(f"清单：{csv_path}\n粘贴用（{len(kept)} 行，直接进「📥 批量导入」）：{paste_path}")
 
 
 if __name__ == "__main__":
