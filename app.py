@@ -179,6 +179,10 @@ from ai_analyzer import (analyze_channels, ai_ready, AI_CATEGORY_TABLE, CATEGORY
 from naver_api import (naver_ready, mine_by_keyword, resolve_manual_list, naver_scores,
                        refresh_naver_record, get_blog_stats, parse_blog_id)
 
+try:                      # 新模块坏了也不能拖垮整站
+    import discovery_ui
+except Exception:         # noqa: BLE001
+    discovery_ui = None
 
 def _cat_export_label(cat) -> str:
     """垂类导出标签：韩文垂类 → 「韩文（英文官方名）」；非标准垂类（老中文垂类等）原样返回"""
@@ -2334,9 +2338,15 @@ st.markdown("""
 """, unsafe_allow_html=True)
 st.markdown("")
 
-tab_search, tab_naver, tab_database, tab_import, tab_settings = st.tabs([
-    "🔎 搜索挖掘", "☕ Naver挖掘", "📁 网红库", "📥 批量导入", "⚙️ 筛选设置"
+tab_search, tab_naver, tab_database, tab_import, tab_settings, tab_discovery = st.tabs([
+    "🔎 搜索挖掘", "☕ Naver挖掘", "📁 网红库", "📥 批量导入", "⚙️ 筛选设置", "🕳️ 零配额挖掘"
 ])
+
+with tab_discovery:
+    if discovery_ui is None:
+        st.error("discovery_ui.py 没加载成功（缺文件或语法错）。老功能不受影响，请继续用「🔎 搜索挖掘」。")
+    else:
+        discovery_ui.render()
 
 # ============================================================
 # Tab 1: 搜索挖掘
