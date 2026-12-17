@@ -2338,8 +2338,8 @@ st.markdown("""
 """, unsafe_allow_html=True)
 st.markdown("")
 
-tab_search, tab_naver, tab_database, tab_import, tab_settings, tab_discovery = st.tabs([
-    "🔎 搜索挖掘", "☕ Naver挖掘", "📁 网红库", "📥 批量导入", "⚙️ 筛选设置", "🕳️ 零配额挖掘"
+tab_search, tab_naver, tab_database, tab_import, tab_settings = st.tabs([
+    "🔎 搜索挖掘", "☕ Naver挖掘", "📁 网红库", "📥 批量导入", "⚙️ 筛选设置"
 ])
 
 with tab_discovery:
