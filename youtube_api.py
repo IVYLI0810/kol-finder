@@ -77,13 +77,24 @@ DEFAULT_CONFIG = {
     # 双排序：同词按"时间+相关性"各搜一遍，挖到更多不同类型的频道（每词+100配额）
     "dual_order": True,
     # ---------- 召回方式 ----------
-    # "video"   只搜视频 —— 默认。召回口径与改动前一致，纯靠两道新闸门提准，配额不涨
-    # "both"    频道搜索(1页 100u) + 视频搜索 —— 想扩量时用。建议同时把 shorts_mode 和
-    #           dual_order 关掉：400 units → 300 units，反而更省，候选还更对口
-    # "channel" 只搜频道 —— 最准最省，但频道名是人名的博主（이슬 这类）会漏
-    "recall_mode": "video",
+    # 这个开关只管「母词」怎么搜。同族变体一律只走频道搜索（每个 100 units），
+    # 因为频道搜索既最省又最对口，变体本来就是为了扩量，不值得再花视频搜索的钱。
+    # "channel" 只搜频道 —— 默认。100 units 直接换 50 个「本身就是干这个的」频道，
+    #           跑题号进不来。代价：频道名是人名、简介里没写垂类的博主（이슬 这类）会漏
+    # "both"    频道搜索(1页 100u) + 视频搜索 —— 想把上面那类博主也捞回来时用，
+    #           建议同时把 shorts_mode 和 dual_order 关掉：400 → 200 units，反而更省
+    # "video"   只搜视频 —— 改动前的老口径，纯靠两道闸门提准
+    "recall_mode": "channel",
     # 频道搜索抓几个（一页最多 50 个 = 100 units；设 100 就是两页 200 units）
     "channel_results": 50,
+    # ---------- 搜索词扩展（扩量主力） ----------
+    # 每个母词自动挂几个同族说法当搜索词。0 = 只用你输入的那个词（＝改动前的行为）。
+    # 为什么要它：真做球鞋的博主标题写的是 스니커즈/러닝화/나이키，不一定写「운동화」，
+    # 只搜一个词就只捞到恰好用这个词的那一小撮人。同族词捞回来的人几乎不重叠，
+    # 所以候选池能翻好几倍。默认 5 个变体 + 只搜频道 = 6×100 = 600 units/母词。
+    "variant_count": 5,
+    # 手填的额外变体（词表里没有的词用它补），格式：词=变体1|变体2;词2=变体3
+    "extra_variants": "",
     # ---------- 精度闸门（0 配额） ----------
     # 店铺/直播带货号闸门：打在「已经付费拿回来的免费文本」上（频道名 + 搜索结果视频标题），
     # 命中即硬淘汰，不再花 2 units 去 verify。关掉后行为与改动前完全一致。
@@ -1091,16 +1102,29 @@ def should_exclude(channel_id: str, db_records: list[dict], config: dict = None)
 # 完整搜索+验证流程
 # ============================================================
 
-def estimate_search_cost(config: dict = None) -> int:
-    """预估单个关键词一次搜索的配额成本（只算搜索，不含逐频道验证约2-3 units/频道）。
+def estimate_search_cost(config: dict = None, keyword: str = None) -> int:
+    """预估单个母词一次搜索的配额成本（只算搜索，不含逐频道验证约2-3 units/频道）。
     视频搜索翻页每页100 units；Shorts专项+1页；双排序再+1页；频道搜索按页数另加。
+
+    开了搜索词扩展时要按「母词 + N 个变体」一起算：
+      · 母词走 recall_mode 指定的口径
+      · 变体一律只走频道搜索（每个 channel_results 页 × 100 units）
+    不传 keyword（设置页预估）时按满额 variant_count 算，是个上限。
     """
     if config is None:
         config = DEFAULT_CONFIG
-    mode = str(config.get("recall_mode", "video")).lower()
+    try:
+        n_var = max(0, int(config.get("variant_count", 5)))
+    except (TypeError, ValueError):
+        n_var = 5
+    if keyword:
+        n_var = max(0, len(expand_keyword(keyword, config)) - 1)
+
+    mode = str(config.get("recall_mode", "channel")).lower()
+    chan_pages = max(1, -(-int(config.get("channel_results", 50)) // 50))  # 向上取整
     cost = 0
     if mode in ("both", "video"):
-        pages = max(1, -(-int(config.get("results_per_keyword", 100)) // 50))  # 向上取整
+        pages = max(1, -(-int(config.get("results_per_keyword", 100)) // 50))
         cost += pages * 100
         if config.get("shorts_mode", True):
             cost += 100
@@ -1109,7 +1133,8 @@ def estimate_search_cost(config: dict = None) -> int:
         if config.get("dual_order", True):
             cost += 100
     if mode in ("both", "channel"):
-        cost += max(1, -(-int(config.get("channel_results", 50)) // 50)) * 100
+        cost += chan_pages * 100
+    cost += n_var * chan_pages * 100
     return cost
 
 
@@ -1272,9 +1297,134 @@ VERTICAL_SYNONYMS = {
     "네일": ["nail", "네일아트", "젤네일", "속눈썹", "페디큐어", "네일샵", "매니큐어"],
     "화장품": ["makeup", "메이크업", "뷰티", "cosmetic", "스킨케어", "기초화장"],
     "패션": ["fashion", "코디", "룩북", "스타일", "의류", "옷", "outfit", "데일리룩"],
+    # 남성의류/여성의류 的判据刻意放宽：只要频道身份沾一点穿搭就算相关，不卡性别。
+    # 卡性别会误杀「男女装都做」的博主；性别的精准度交给搜索变体（남자 코디/남친룩）
+    # 去保证——搜回来的本来就是男的。
+    "남성의류": ["남자", "남성", "남친룩", "맨즈", "의류", "옷", "코디", "패션",
+               "fashion", "스타일", "룩북", "outfit", "데일리룩", "오오티디", "ootd"],
+    "여성의류": ["여자", "여성", "여친룩", "의류", "옷", "코디", "패션", "fashion",
+               "스타일", "룩북", "outfit", "데일리룩", "오오티디", "ootd"],
+    "데일리룩": ["데일리", "daily", "코디", "룩북", "오오티디", "ootd", "outfit",
+               "패션", "fashion", "스타일", "옷", "의류", "lookbook"],
     "가방": ["bag", "백", "mini bag", "토트백", "크로스백", "백팩"],
     "인테리어": ["interior", "집꾸미기", "홈스타일링", "가구", "소품", "방꾸미기"],
+    "반려동물": ["고양이", "강아지", "반려묘", "반려견", "펫", "집사", "냥이", "멍이"],
+    "문구": ["stationery", "필통", "다이어리", "스티커", "데스크", "공부"],
+    "자취방": ["자취", "원룸", "자취생", "혼자 사는", "미니멀"],
 }
+
+# 直接当搜索词用的同族说法，按「最值得先搜」排序（前 N 个会被拿去搜）。
+# 和上面 VERTICAL_SYNONYMS 分工不同：那张表是判跑题的判据，宁宽勿严，怕误杀真达人；
+# 这张表是搜索词，宁准勿宽——搜出来就得对口，而且每个词都要花 100 units。
+SEARCH_VARIANTS = {
+    "운동화": ["스니커즈", "러닝화", "신발 리뷰", "슈테크", "나이키", "뉴발란스",
+              "운동화 추천", "신발 언박싱", "호카", "아디다스"],
+    "네일": ["젤네일", "네일아트", "셀프 네일", "네일 추천", "네일 시술", "속눈썹",
+            "네일 디자인", "올리브영 네일"],
+    "화장품": ["화장품 추천", "메이크업", "스킨케어", "화장품 리뷰", "올리브영 꿀템",
+              "기초화장품", "데일리 메이크업", "색조 화장"],
+    "패션": ["코디 추천", "룩북", "데일리룩", "하울", "스타일링", "OOTD",
+            "옷 추천", "쇼핑하울"],
+    "남성의류": ["남자 코디", "남친룩", "남성 패션", "맨즈 코디", "남자 옷 추천",
+               "남자 스타일링", "남자 룩북", "남자 출근룩"],
+    "여성의류": ["여자 코디", "여친룩", "여성 패션", "데일리룩", "룩북",
+               "옷 하울", "여자 스타일링", "출근룩"],
+    "데일리룩": ["데일리 코디", "룩북", "오오티디", "OOTD", "출근룩", "일상 코디",
+               "코디 추천", "데일리 패션"],
+    "가방": ["미니백", "토트백", "크로스백", "백팩", "데일리백", "왓츠인마이백",
+            "가방 추천", "가방 하울"],
+    "인테리어": ["집꾸미기", "방꾸미기", "원룸 인테리어", "홈스타일링", "가구 추천",
+               "소품 추천", "자취방 꾸미기", "이사 브이로그"],
+    "반려동물": ["고양이", "강아지", "펫용품", "반려묘", "반려견", "집사 브이로그",
+               "강아지 용품", "펫테리어"],
+    "문구": ["필통", "다이어리 꾸미기", "다이소 문구", "공부 브이로그", "문구 추천",
+            "문구 언박싱", "데스크 꾸미기", "스티커"],
+    "자취방": ["원룸", "자취생", "자취 브이로그", "자취 꿀템", "혼자 사는"],
+}
+
+# 词表外的单词兜底：挂通用内容形态后缀。不如精准同族词，但比只搜一个词强得多。
+GENERIC_VARIANT_SUFFIXES = ["리뷰", "추천", "언박싱", "후기", "꿀템"]
+
+
+def parse_extra_variants(raw: str) -> dict[str, list[str]]:
+    """解析手填变体，格式：词=变体1|变体2;词2=变体3"""
+    out: dict[str, list[str]] = {}
+    for chunk in (raw or "").split(";"):
+        if "=" not in chunk:
+            continue
+        k, v = chunk.split("=", 1)
+        k = k.strip()
+        vals = [x.strip() for x in v.split("|") if x.strip()]
+        if k and vals:
+            out[k] = vals
+    return out
+
+
+def expand_keyword(keyword: str, config: dict = None) -> list[str]:
+    """
+    返回实际要搜的词：母词在最前，同族变体在后（去重保序，最多 1 + variant_count 个）。
+    variant_count=0 时只返回母词——行为与改动前完全一致，这是退路。
+
+    三种情况：
+      1. 整词命中表（운동화 / 남성의류…）→ 直接挂它的同族说法
+      2. 短语里某个词命中（직장인 가방 추천 여자 里的 가방）→ 只把那个词换掉，其余原样保留。
+         搜「직장인 미니백 추천 여자」比搜裸「미니백」对口得多。
+         只用单词变体替换：短语再拼上多词变体会变成四五个词的怪查询，白花配额
+      3. 都没命中：单词挂通用后缀（패딩 → 패딩 리뷰/추천/언박싱）；
+         多词短语本来就已经很具体，不再扩——扩了只会跑偏
+    """
+    if config is None:
+        config = DEFAULT_CONFIG
+    kw = (keyword or "").strip()
+    if not kw:
+        return []
+    try:
+        n = int(config.get("variant_count", 5))
+    except (TypeError, ValueError):
+        n = 5
+    out = [kw]
+    if n <= 0:
+        return out
+
+    manual = parse_extra_variants(config.get("extra_variants", ""))
+    low = kw.lower()
+    cands: list[str] = []
+
+    # 手填的最优先——填的人最懂自己要什么
+    cands += list(manual.get(kw) or manual.get(low) or [])
+
+    table = SEARCH_VARIANTS.get(kw) or SEARCH_VARIANTS.get(low)
+    toks = [t for t in re.split(r"\s+", kw) if t]
+    if table:
+        cands += list(table)
+    elif len(toks) > 1:
+        hit = next(((i, t) for i, t in enumerate(toks)
+                    if t in SEARCH_VARIANTS or t.lower() in SEARCH_VARIANTS
+                    or t in manual or t.lower() in manual), None)
+        if hit:
+            i, t = hit
+            syns = list(manual.get(t) or manual.get(t.lower()) or [])
+            syns += list(SEARCH_VARIANTS.get(t) or SEARCH_VARIANTS.get(t.lower()) or [])
+            for s in syns:
+                if " " in s:                 # 只用单词变体替换，别拼出怪查询
+                    continue
+                swapped = list(toks)
+                swapped[i] = s
+                cands.append(" ".join(swapped))
+    else:
+        cands += [f"{kw} {sfx}" for sfx in GENERIC_VARIANT_SUFFIXES]
+
+    seen = {low}
+    for c in cands:
+        if len(out) > n:
+            break
+        c = (c or "").strip()
+        cl = c.lower()
+        if not c or cl in seen:
+            continue
+        seen.add(cl)
+        out.append(c)
+    return out
 
 
 def vertical_roots(keyword: str) -> set[str]:
@@ -1361,47 +1511,82 @@ def search_and_verify(keyword: str, api_key: str, quota: QuotaTracker,
     dual_order = bool(config.get("dual_order", True))
     shop_gate = bool(config.get("shop_gate", True))
     vertical_gate = bool(config.get("vertical_gate", True))
-    recall_mode = str(config.get("recall_mode", "both")).lower()
+    recall_mode = str(config.get("recall_mode", "channel")).lower()
     channel_results = int(config.get("channel_results", 50))
     do_channel = recall_mode in ("both", "channel")
     do_video = recall_mode in ("both", "video")
 
-    # Step 1: 频道搜索——对口的主力网（type=channel）
-    # 搜视频问「最近谁发过一条提到这个词的视频」，搜频道问「哪些频道本身是干这个的」
-    chan_hits: list[dict] = []
-    if do_channel:
-        _say(f"正在按频道搜索（type=channel，最多 {channel_results} 个，100 units/页）…")
-        chan_hits = search_channels(keyword, api_key, quota, max_results=channel_results)
-        _say(f"频道搜索拿到 {len(chan_hits)} 个")
-    from_channel_search = {c["channel_id"] for c in chan_hits}
-
-    # Step 2: 视频搜索——补充网，专捞「频道名是人名、简介里没写垂类」的博主
-    videos: list[dict] = []
+    # Step 0: 把母词扩成一串搜索词（母词 + 同族变体）。variant_count=0 时就是母词一个，
+    # 下面整段循环退化成改动前的单次搜索
+    terms = expand_keyword(keyword, config)
+    chan_pages = max(1, -(-channel_results // 50))
+    root_video_cost = 0
     if do_video:
-        _say(f"正在搜索视频（最多 {results_per_keyword} 条）…")
-        videos = search_videos(keyword, api_key, quota,
-                               max_results=results_per_keyword, order=order,
-                               window_days=window_days)
-
-        # Step 2b: Shorts 专项——专门捞只做短视频的小博主
+        root_video_cost = max(1, -(-results_per_keyword // 50)) * 100
         if shorts_mode:
-            _say("Shorts 专项搜索中（短视频博主）…")
-            shorts = search_videos(keyword, api_key, quota,
-                                   max_results=50, order=order,
-                                   window_days=window_days, shorts_only=True)
-            videos = _merge_videos(videos, shorts)
-
-        # Step 2c: 双排序——换一种排序再搜一遍，挖不同类型的频道
+            root_video_cost += 100
         if dual_order:
-            other_order = "relevance" if order == "date" else "date"
-            _say("换一种排序再搜一遍…")
-            extra = search_videos(keyword, api_key, quota,
-                                  max_results=50, order=other_order,
-                                  window_days=window_days)
-            videos = _merge_videos(videos, extra)
+            root_video_cost += 100
+    if len(terms) > 1:
+        _say(f"搜索词扩展成 {len(terms)} 个（母词 ＋ {len(terms) - 1} 个同族词）："
+             f"{' ／ '.join(terms)}")
+        _say(f"预计搜索配额 {estimate_search_cost(config, keyword)}")
+
+    # Step 1+2: 逐个搜索词召回
+    #   母词：按 recall_mode 走（频道搜索 / 视频搜索 / 两张网都撒）
+    #   变体：一律只走频道搜索——100 units 直接换 50 个「本身就是干这个的」频道，
+    #         比搜视频省一半还更对口。搜视频问的是「最近谁发过一条提到这个词的视频」，
+    #         于是银发健康号顺带提一句运动鞋就会混进来；搜频道问的是「哪些频道是干这个的」
+    chan_hits: list[dict] = []
+    videos: list[dict] = []
+    per_term_stat: list[str] = []
+
+    for ti, term in enumerate(terms):
+        is_root = (ti == 0)
+        # 变体永远要搜频道（哪怕母词设成「只搜视频」），所以那 100 units 一定要留出来
+        need = chan_pages * 100 + (root_video_cost if is_root else 0)
+        if not quota.can_afford(need):
+            quota.last_error = quota.last_error or (
+                f"配额不足，只搜了前 {ti}/{len(terms)} 个搜索词")
+            break
+
+        if do_channel or not is_root:
+            _say(f"[{ti + 1}/{len(terms)}] 按频道搜索「{term}」（{chan_pages * 100} units）…")
+            hits = search_channels(term, api_key, quota, max_results=channel_results)
+            chan_hits.extend(hits)
+            per_term_stat.append(f"{term}→{len(hits)}频道")
+
+        if do_video and is_root:
+            _say(f"[{ti + 1}/{len(terms)}] 按视频搜索母词「{term}」（最多 {results_per_keyword} 条）…")
+            videos = search_videos(term, api_key, quota,
+                                   max_results=results_per_keyword, order=order,
+                                   window_days=window_days)
+            n_root_videos = len(videos)
+
+            # Shorts 专项——专门捞只做短视频的小博主
+            if shorts_mode:
+                shorts = search_videos(term, api_key, quota,
+                                       max_results=50, order=order,
+                                       window_days=window_days, shorts_only=True)
+                videos = _merge_videos(videos, shorts)
+
+            # 双排序——换一种排序再搜一遍，挖不同类型的频道
+            if dual_order:
+                other_order = "relevance" if order == "date" else "date"
+                extra = search_videos(term, api_key, quota,
+                                      max_results=50, order=other_order,
+                                      window_days=window_days)
+                videos = _merge_videos(videos, extra)
+            per_term_stat.append(f"＋{len(videos) - n_root_videos}条(Shorts/双排序)")
 
     if not videos and not chan_hits:
         return []
+    if per_term_stat:
+        _say("各搜索词召回：" + "｜".join(per_term_stat))
+
+    # 频道搜索内部已按词去重，跨词还会重复——from_channel_search 用 set，
+    # 候选频道靠下面 titles_by_channel 的 dict 键天然去重
+    from_channel_search = {c["channel_id"] for c in chan_hits}
 
     # Step 3: 合并候选频道，同时把视频标题按频道归堆
     # 标题是 search.list 已经付费带回来的字段，以前整列丢掉；两道闸门都要用它，0 额外配额
