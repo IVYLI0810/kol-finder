@@ -171,6 +171,7 @@ from youtube_api import (
     QuotaTracker, search_and_verify, get_channels, verify_channel,
     score_channel, search_videos, should_exclude, resolve_channel_ids,
     CATEGORY_KEYWORDS, VALUE_KEYWORDS, DEFAULT_CONFIG, estimate_search_cost,
+    expand_keyword, SEARCH_VARIANTS,
     split_main_pending, split_line_date, split_line_meta, parse_import_excel,
 )
 from ai_analyzer import (analyze_channels, ai_ready, AI_CATEGORY_TABLE, CATEGORY_EN_MAP, DASHSCOPE_MODEL,
@@ -2457,6 +2458,9 @@ with tab_search:
             search_keyword = st.session_state.pop("pending_kw")
         elif search_btn and keyword_input.strip():
             search_keyword = keyword_input.strip()
+        if search_keyword:
+            # 记下来给「⚙️ 筛选设置」页试算：那个词按当前设置实际会扩成哪几个搜索词
+            st.session_state["last_kw"] = search_keyword
 
         # 单个搜索
         if search_keyword:
@@ -4388,27 +4392,61 @@ with tab_settings:
             value=int(config.get("window_days", 90)), step=30,
             help="窗口越大挖到的人越多，不额外花配额。90天=只看最近三个月更新的",
         )
+        # 搜索词扩展（扩量主力：一个母词自动变成一串同族词去搜）
+        st.markdown("")
+        st.markdown("#### 🔤 搜索词扩展（扩量主力）")
+        st.caption("真做球鞋的博主，标题写的往往是 스니커즈／러닝화／나이키，不一定写「운동화」。"
+                   "只搜你输入的那一个词，就只捞到恰好用这个词的一小撮人。"
+                   "这里让程序自动替你多搜几个同族说法——它们捞回来的人几乎不重叠，候选池能翻好几倍。")
+        new_variant_count = st.slider(
+            "每个母词自动挂几个同族词", 0, 8, int(config.get("variant_count", 5)),
+            help="0＝只用你输入的那个词（＝改动前的行为，这是退路）；5＝母词＋5 个同族词＝6 个搜索词。"
+                 "同族词一律只走频道搜索，每个 100 配额，所以挂 5 个＝多花 500",
+        )
+        new_extra_variants = st.text_input(
+            "额外变体（可选，词表里没有的词用它补）",
+            value=str(config.get("extra_variants", "")),
+            placeholder="词=变体1|变体2;词2=变体3    例：패딩=점퍼|아우터|패딩조끼",
+            help="格式：词=变体1|变体2，多组之间用分号隔开。手填的排在最前面，优先被搜",
+        )
+        _last_kw = str(st.session_state.get("last_kw") or "")
+        if _last_kw:
+            _terms = expand_keyword(_last_kw, {
+                **config, "variant_count": new_variant_count,
+                "extra_variants": new_extra_variants,
+            })
+            st.info(f"上次搜的「{_last_kw}」，按当前设置实际会搜 {len(_terms)} 个词："
+                    f"{' ／ '.join(_terms)}")
+        else:
+            st.caption(f"词表里已配好的母词：{'、'.join(list(SEARCH_VARIANTS))}。"
+                       f"词表外的**单个词**自动挂通用后缀（패딩 → 패딩 리뷰／추천／언박싱）；"
+                       f"**多词短语**只把其中命中的那个词换掉"
+                       f"（직장인 가방 추천 여자 → 직장인 미니백 추천 여자），不会拼出怪查询。")
+
         # 召回方式（决定搜到的是不是对口的频道）
         st.markdown("")
-        st.markdown("#### 🎯 召回方式（决定搜回来的是不是对口的频道）")
+        st.markdown("#### 🎯 召回方式（只管母词怎么搜；同族词一律走频道搜索）")
         _RM_LABELS = [
-            "只搜视频（默认，配额与旧版一致）",
-            "频道搜索 ＋ 视频搜索（更对口、量更大，+100 配额）",
-            "只搜频道（最准最省，但频道名是人名的博主会漏）",
+            "只搜频道（默认，最省最对口；频道名是人名的博主会漏）",
+            "频道搜索 ＋ 视频搜索（把人名号也捞回来，母词多花 200）",
+            "只搜视频（改动前的老口径，母词 400 配额）",
         ]
-        _RM_VALUES = {"video": _RM_LABELS[0], "both": _RM_LABELS[1], "channel": _RM_LABELS[2]}
-        _rm_now = _RM_VALUES.get(str(config.get("recall_mode", "video")), _RM_LABELS[0])
+        _RM_VALUES = {"channel": _RM_LABELS[0], "both": _RM_LABELS[1], "video": _RM_LABELS[2]}
+        _rm_now = _RM_VALUES.get(str(config.get("recall_mode", "channel")), _RM_LABELS[0])
         rm_label = st.selectbox(
-            "怎么召回候选频道", _RM_LABELS, index=_RM_LABELS.index(_rm_now),
+            "母词怎么搜", _RM_LABELS, index=_RM_LABELS.index(_rm_now),
             help="搜视频＝问「最近谁发过一条提到这个词的视频」，于是银发健康号只要顺带提一句运动鞋就会混进来；"
-                 "搜频道＝问「哪些频道本身就是干这个的」，YouTube 按频道名＋简介＋自填标签排序，跑题号进不来。"
-                 "选「频道＋视频」时建议把上面 Shorts 专项和双排序关掉：400 → 300 配额，反而更省、还更对口",
+                 "搜频道＝问「哪些频道本身就是干这个的」，YouTube 按频道名＋简介＋自填标签排序，跑题号进不来，"
+                 "而且 100 配额直接换 50 个频道（搜视频 100 配额换 50 条视频、去重后只剩 20-30 个频道）。"
+                 "唯一代价：频道名是人名、简介里没写垂类的博主（이슬 这类）搜不到——"
+                 "想把这批人也捞回来就选第二项，并把上面的 Shorts 专项和双排序关掉",
         )
         new_recall_mode = next(k for k, v in _RM_VALUES.items() if v == rm_label)
         new_channel_results = st.number_input(
             "频道搜索抓几个（一页最多 50）", min_value=10, max_value=100,
             value=int(config.get("channel_results", 50)), step=10,
-            help="只在上面选了带「频道搜索」的方式时才生效。50 个＝1 页＝100 配额；100 个＝2 页＝200 配额",
+            help="每个搜索词都按这个数抓。50 个＝1 页＝100 配额；100 个＝2 页＝200 配额。"
+                 "注意：挂了 N 个同族词就要乘 N＋1 倍",
         )
 
         # 精度闸门（0 配额）
@@ -4428,14 +4466,21 @@ with tab_settings:
                  "且达人特征词 ≤1 个 → 淘汰。拿不准的只打标记、不淘汰",
         )
 
-        _cost_hint = estimate_search_cost({
+        _probe_cfg = {
             "results_per_keyword": new_results_per_keyword,
             "shorts_mode": new_shorts_mode,
             "dual_order": new_dual_order,
             "recall_mode": new_recall_mode,
             "channel_results": new_channel_results,
-        })
-        st.caption(f"💸 按当前设置，每个关键词搜索约 {_cost_hint} 配额（不含验证，每频道约2-3）· 每天免费 10,000")
+            "variant_count": new_variant_count,
+            "extra_variants": new_extra_variants,
+        }
+        _cost_hint = estimate_search_cost(_probe_cfg)
+        _var_each = max(1, -(-int(new_channel_results) // 50)) * 100
+        _root_cost = _cost_hint - new_variant_count * _var_each
+        st.caption(f"💸 每个母词搜索约 **{_cost_hint} 配额** ＝ 母词 {_root_cost}"
+                   f" ＋ {new_variant_count} 个同族词 × {_var_each}"
+                   f"｜不含验证（每频道约 2-3）· 每天免费 10,000")
 
         # 评分权重（第二期：四维加权，种草关键词退役）
         st.markdown("")
@@ -4504,9 +4549,11 @@ with tab_settings:
                 "shorts_mode": new_shorts_mode,
                 "dual_order": new_dual_order,
                 "window_days": new_window,
-                # 召回方式 + 精度闸门
+                # 召回方式 + 搜索词扩展 + 精度闸门
                 "recall_mode": new_recall_mode,
                 "channel_results": new_channel_results,
+                "variant_count": new_variant_count,
+                "extra_variants": new_extra_variants,
                 "vertical_gate": new_vertical_gate,
                 "shop_gate": new_shop_gate,
                 "weights": {
