@@ -2342,11 +2342,9 @@ tab_search, tab_naver, tab_database, tab_import, tab_settings = st.tabs([
     "🔎 搜索挖掘", "☕ Naver挖掘", "📁 网红库", "📥 批量导入", "⚙️ 筛选设置"
 ])
 
-with tab_discovery:
-    if discovery_ui is None:
-        st.error("discovery_ui.py 没加载成功（缺文件或语法错）。老功能不受影响，请继续用「🔎 搜索挖掘」。")
-    else:
-        discovery_ui.render()
+tab_search, tab_naver, tab_database, tab_import, tab_settings = st.tabs([
+    "🔎 搜索挖掘", "☕ Naver挖掘", "📁 网红库", "📥 批量导入", "⚙️ 筛选设置"
+])
 
 # ============================================================
 # Tab 1: 搜索挖掘
