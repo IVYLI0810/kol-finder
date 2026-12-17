@@ -76,10 +76,21 @@ DEFAULT_CONFIG = {
     "shorts_mode": True,
     # 双排序：同词按"时间+相关性"各搜一遍，挖到更多不同类型的频道（每词+100配额）
     "dual_order": True,
+    # ---------- 召回方式 ----------
+    # "video"   只搜视频 —— 默认。召回口径与改动前一致，纯靠两道新闸门提准，配额不涨
+    # "both"    频道搜索(1页 100u) + 视频搜索 —— 想扩量时用。建议同时把 shorts_mode 和
+    #           dual_order 关掉：400 units → 300 units，反而更省，候选还更对口
+    # "channel" 只搜频道 —— 最准最省，但频道名是人名的博主（이슬 这类）会漏
+    "recall_mode": "video",
+    # 频道搜索抓几个（一页最多 50 个 = 100 units；设 100 就是两页 200 units）
+    "channel_results": 50,
     # ---------- 精度闸门（0 配额） ----------
     # 店铺/直播带货号闸门：打在「已经付费拿回来的免费文本」上（频道名 + 搜索结果视频标题），
     # 命中即硬淘汰，不再花 2 units 去 verify。关掉后行为与改动前完全一致。
     "shop_gate": True,
+    # 垂类相关性闸门：淘汰「只因为一条视频顺带提了关键词就进来」的跑题号。
+    # 判据是频道名 + 频道简介里有没有垂类词（含同族说法），同样 0 配额。
+    "vertical_gate": True,
 }
 
 # ============================================================
@@ -1082,16 +1093,23 @@ def should_exclude(channel_id: str, db_records: list[dict], config: dict = None)
 
 def estimate_search_cost(config: dict = None) -> int:
     """预估单个关键词一次搜索的配额成本（只算搜索，不含逐频道验证约2-3 units/频道）。
-    翻页每页100 units；Shorts专项+1页；双排序再+1页。
+    视频搜索翻页每页100 units；Shorts专项+1页；双排序再+1页；频道搜索按页数另加。
     """
     if config is None:
         config = DEFAULT_CONFIG
-    pages = max(1, -(-int(config.get("results_per_keyword", 100)) // 50))  # 向上取整
-    cost = pages * 100
-    if config.get("shorts_mode", True):
-        cost += 100
-    if config.get("dual_order", False):
-        cost += 100
+    mode = str(config.get("recall_mode", "video")).lower()
+    cost = 0
+    if mode in ("both", "video"):
+        pages = max(1, -(-int(config.get("results_per_keyword", 100)) // 50))  # 向上取整
+        cost += pages * 100
+        if config.get("shorts_mode", True):
+            cost += 100
+        # 修正：这里的默认值以前写 False，而 search_and_verify 实际默认 True，
+        # 导致配置里没有 dual_order 这个键时界面报的预估配额一直偏低 100
+        if config.get("dual_order", True):
+            cost += 100
+    if mode in ("both", "channel"):
+        cost += max(1, -(-int(config.get("channel_results", 50)) // 50)) * 100
     return cost
 
 
@@ -1133,7 +1151,7 @@ CREATOR_WORDS = [
 ]
 
 # 每轮 search_and_verify 的闸门统计，界面层可选读取（不影响返回值和任何老调用）
-GATE_STATS: dict = {"shop_dropped": [], "flagged": [], "non_kr": 0}
+GATE_STATS: dict = {"offtopic_dropped": [], "shop_dropped": [], "flagged": [], "non_kr": 0}
 
 
 def shop_signal(name: str, titles: list[str], description: str = "") -> tuple[list, list, list]:
@@ -1180,6 +1198,131 @@ def apply_shop_gate(info: dict, titles: list[str]) -> tuple[bool, str, list[str]
     return True, "", flags
 
 
+def search_channels(keyword: str, api_key: str, quota: QuotaTracker,
+                    max_results: int = 50, order: str = "relevance") -> list[dict]:
+    """
+    按关键词搜「频道」而不是搜视频（type=channel）。消耗：100 units/页，一页最多 50 个频道。
+
+    为什么要它：搜视频问的是「最近谁发过一条标题带这个词的视频」，于是一个银发健康号
+    只要在某条视频里顺带提一句「운동화」就会被捞进来；搜频道问的是「哪些频道本身就是
+    干这个的」，YouTube 按频道名 + 频道简介 + 频道自填标签来排序，跑题号进不来。
+    性价比也更高：100 units 直接换 50 个频道，而搜视频 100 units 换 50 条视频、
+    去重后往往只剩 20-30 个频道。
+
+    注意：频道搜索不支持 publishedAfter，也不支持 order=date，
+    活跃度交给后面 verify_channel 判（它本来就在判）。
+    """
+    results: list[dict] = []
+    seen = set()
+    page_token = None
+
+    while len(results) < max_results:
+        params = {
+            "part": "snippet",
+            "q": keyword,
+            "type": "channel",
+            "maxResults": min(50, max_results - len(results)),
+            "order": order,
+            "regionCode": "KR",
+            "relevanceLanguage": "ko",
+        }
+        if page_token:
+            params["pageToken"] = page_token
+
+        data = _get(f"{BASE_URL}/search", params, api_key, quota, 100, f"频道搜索: {keyword}")
+        if not data:
+            break
+
+        for item in data.get("items", []):
+            cid = (item.get("id") or {}).get("channelId")
+            if not cid or cid in seen:
+                continue
+            seen.add(cid)
+            sn = item.get("snippet") or {}
+            results.append({
+                "channel_id": cid,
+                "title": sn.get("title", ""),
+                # 频道搜索的 snippet.description 就是频道简介，白送的垂类判据
+                "description": sn.get("description", ""),
+            })
+
+        page_token = data.get("nextPageToken")
+        if not page_token:
+            break
+
+    return results
+
+
+# ============================================================
+# 垂类相关性闸门（0 配额）
+#
+# 专治「跑题号」：只因为某条视频顺带提了一句关键词就被捞进来的频道。
+# 判据同样打在已经付费拿回来的免费文本上——channels.list 的频道名 + 频道简介，
+# 以及 search.list 的视频标题。频道身份（名字 + 简介）里一个垂类词都没有，
+# 又只是靠一条视频蹭进来的，基本可以确定不是这个垂类的博主。
+# ============================================================
+
+# 常见韩语垂类词的同族说法。搜运动화的人真正想找的博主，标题里写的往往是
+# 스니커즈 / 러닝화 / 品牌名，而不是「운동화」这个原词——不挂同族词就会两头都漏。
+VERTICAL_SYNONYMS = {
+    "운동화": ["sneaker", "sneakers", "스니커즈", "신발", "슈즈", "shoes", "러닝화",
+              "워킹화", "조깅화", "등산화", "슈테크", "리셀", "드로우", "신발리뷰",
+              "나이키", "아디다스", "뉴발란스", "아식스", "호카", "온러닝", "살로몬",
+              "반스", "컨버스", "데상트", "미즈노", "브룩스"],
+    "네일": ["nail", "네일아트", "젤네일", "속눈썹", "페디큐어", "네일샵", "매니큐어"],
+    "화장품": ["makeup", "메이크업", "뷰티", "cosmetic", "스킨케어", "기초화장"],
+    "패션": ["fashion", "코디", "룩북", "스타일", "의류", "옷", "outfit", "데일리룩"],
+    "가방": ["bag", "백", "mini bag", "토트백", "크로스백", "백팩"],
+    "인테리어": ["interior", "집꾸미기", "홈스타일링", "가구", "소품", "방꾸미기"],
+}
+
+
+def vertical_roots(keyword: str) -> set[str]:
+    """把关键词拆成词根，并挂上同族说法。表里没有的词就用它自己——照样能判跑题。"""
+    roots: set[str] = set()
+    for tok in re.split(r"[\s\-/,]+", (keyword or "").strip()):
+        tok = tok.strip()
+        if len(tok) >= 2:
+            roots.add(tok.lower())
+            for s in VERTICAL_SYNONYMS.get(tok, []):
+                roots.add(s.lower())
+    return roots
+
+
+def apply_vertical_gate(info: dict, roots: set[str], titles: list[str],
+                        from_channel_search: bool) -> tuple[bool, str, list[str]]:
+    """
+    返回 (是否保留, 淘汰原因, 软标记列表)。
+
+    只在三个条件同时成立时才硬淘汰，非常保守：
+      1. 频道名 + 频道简介里一个垂类词都没有（频道身份与这个垂类无关）
+      2. 这个频道不是频道搜索捞回来的（频道搜索已经由 YouTube 判过频道级相关性）
+      3. 它的视频标题里最多只有 1 条命中垂类词（典型的「一条视频蹭一句」）
+    简介为空时不判死——没证据就不动手，只打标记。
+    """
+    if not roots:
+        return True, "", []
+
+    name = info.get("channel_name") or ""
+    desc = info.get("description") or ""
+    ident = (name + " " + desc).lower()
+    n_ident = sum(1 for r in roots if r in ident)
+    if n_ident:
+        return True, "", []
+
+    tl = [t for t in (titles or [])[:10] if t]
+    n_vid = sum(1 for t in tl if any(r in t.lower() for r in roots))
+
+    if not desc.strip():
+        return True, "", ["频道简介为空，无法判垂类（需人看）"]
+
+    if not from_channel_search and n_vid <= 1:
+        return False, (f"跑题号：频道身份不含垂类词，仅 {n_vid} 条视频蹭到"
+                       f"（同族词 {len(roots)} 个全未命中）"), []
+
+    return True, "", [f"频道简介未提垂类词，{n_vid} 条视频命中（需人看）"]
+
+
 def search_and_verify(keyword: str, api_key: str, quota: QuotaTracker,
                       config: dict = None, db_records: list[dict] = None,
                       order: str = "date", status_cb=None,
@@ -1217,64 +1360,122 @@ def search_and_verify(keyword: str, api_key: str, quota: QuotaTracker,
     shorts_mode = bool(config.get("shorts_mode", True))
     dual_order = bool(config.get("dual_order", True))
     shop_gate = bool(config.get("shop_gate", True))
+    vertical_gate = bool(config.get("vertical_gate", True))
+    recall_mode = str(config.get("recall_mode", "both")).lower()
+    channel_results = int(config.get("channel_results", 50))
+    do_channel = recall_mode in ("both", "channel")
+    do_video = recall_mode in ("both", "video")
 
-    # Step 1: 搜索视频（翻页抓满配置条数）
-    _say(f"正在搜索视频（最多 {results_per_keyword} 条）…")
-    videos = search_videos(keyword, api_key, quota,
-                           max_results=results_per_keyword, order=order,
-                           window_days=window_days)
+    # Step 1: 频道搜索——对口的主力网（type=channel）
+    # 搜视频问「最近谁发过一条提到这个词的视频」，搜频道问「哪些频道本身是干这个的」
+    chan_hits: list[dict] = []
+    if do_channel:
+        _say(f"正在按频道搜索（type=channel，最多 {channel_results} 个，100 units/页）…")
+        chan_hits = search_channels(keyword, api_key, quota, max_results=channel_results)
+        _say(f"频道搜索拿到 {len(chan_hits)} 个")
+    from_channel_search = {c["channel_id"] for c in chan_hits}
 
-    # Step 1b: Shorts 专项——专门捞只做短视频的小博主
-    if shorts_mode:
-        _say("Shorts 专项搜索中（短视频博主）…")
-        shorts = search_videos(keyword, api_key, quota,
-                               max_results=50, order=order,
-                               window_days=window_days, shorts_only=True)
-        videos = _merge_videos(videos, shorts)
+    # Step 2: 视频搜索——补充网，专捞「频道名是人名、简介里没写垂类」的博主
+    videos: list[dict] = []
+    if do_video:
+        _say(f"正在搜索视频（最多 {results_per_keyword} 条）…")
+        videos = search_videos(keyword, api_key, quota,
+                               max_results=results_per_keyword, order=order,
+                               window_days=window_days)
 
-    # Step 1c: 双排序——换一种排序再搜一遍，挖不同类型的频道
-    if dual_order:
-        other_order = "relevance" if order == "date" else "date"
-        _say("换一种排序再搜一遍…")
-        extra = search_videos(keyword, api_key, quota,
-                              max_results=50, order=other_order,
-                              window_days=window_days)
-        videos = _merge_videos(videos, extra)
+        # Step 2b: Shorts 专项——专门捞只做短视频的小博主
+        if shorts_mode:
+            _say("Shorts 专项搜索中（短视频博主）…")
+            shorts = search_videos(keyword, api_key, quota,
+                                   max_results=50, order=order,
+                                   window_days=window_days, shorts_only=True)
+            videos = _merge_videos(videos, shorts)
 
-    if not videos:
+        # Step 2c: 双排序——换一种排序再搜一遍，挖不同类型的频道
+        if dual_order:
+            other_order = "relevance" if order == "date" else "date"
+            _say("换一种排序再搜一遍…")
+            extra = search_videos(keyword, api_key, quota,
+                                  max_results=50, order=other_order,
+                                  window_days=window_days)
+            videos = _merge_videos(videos, extra)
+
+    if not videos and not chan_hits:
         return []
 
-    # Step 2: 提取唯一频道ID，同时把搜索结果的视频标题按频道归堆
-    # 标题是 search.list 已经付费带回来的字段，以前整列丢掉；店铺闸门要用它，0 额外配额
+    # Step 3: 合并候选频道，同时把视频标题按频道归堆
+    # 标题是 search.list 已经付费带回来的字段，以前整列丢掉；两道闸门都要用它，0 额外配额
     titles_by_channel: dict[str, list[str]] = {}
     for v in videos:
         titles_by_channel.setdefault(v["channel_id"], []).append(v.get("title") or "")
-    channel_ids = list(titles_by_channel)   # dict 保序，与原来的 dict.fromkeys 等价
+    for c in chan_hits:                      # 频道搜索来的也要占位（可能一条视频都没匹配上）
+        titles_by_channel.setdefault(c["channel_id"], [])
+    channel_ids = list(titles_by_channel)    # dict 保序，与原来的 dict.fromkeys 等价
+    roots = vertical_roots(keyword)
+    n_chan = len(from_channel_search)
+    n_video_only = len([c for c in channel_ids if c not in from_channel_search])
+    _say(f"候选频道 {len(channel_ids)} 个（频道搜索 {n_chan} ＋ 仅视频搜索捞到 {n_video_only}）"
+         f"｜垂类同族词 {len(roots)} 个")
 
-    # Step 3: 去重过滤
+    # Step 4: 去重过滤
     channel_ids = [cid for cid in channel_ids if not should_exclude(cid, db_records, config)]
     if not channel_ids:
         return []
 
-    # Step 4: 批量获取频道信息
+    # Step 5: 批量获取频道信息（channels.list：1 unit / 最多 50 个频道，最划算的接口）
     _say(f"正在拉取 {len(channel_ids)} 个候选频道的资料…")
     channels = get_channels(channel_ids, api_key, quota)
     if not channels:
         return []
 
-    # Step 5: 按订阅量初筛
+    # Step 6: 按订阅量初筛
     in_band = []
     for cid, info in channels.items():
         # country 不硬卡：韩国人海外建号很常见，硬卡会误杀，下面闸门只给它打标记
         if min_subs <= info["subscribers"] <= max_subs:
             in_band.append(info)
 
-    # Step 5b: 店铺/直播带货号闸门（0 配额）——在掏 2 units 做 verify 之前先杀一轮
-    GATE_STATS.update(shop_dropped=[], flagged=[], non_kr=0)
-    candidates = in_band
+    # Step 7: 两道 0 配额闸门——在掏 2 units 做 verify 之前先杀一轮
+    #   7a 垂类闸门：淘汰「只因为某条视频顺带提了一句关键词」就跑进来的号
+    #   7b 店铺闸门：淘汰韩国本土的带货号 / 直播带货号
+    # verify_channel 是原地 update 后返回同一个 dict，所以 gate_flags 能一路带到界面和网红库
+    GATE_STATS.update(offtopic_dropped=[], shop_dropped=[], flagged=[], non_kr=0)
+
+    def _flag(info, flags):
+        if flags:
+            info.setdefault("gate_flags", []).extend(flags)
+            GATE_STATS["flagged"].append({
+                "channel_id": info["channel_id"],
+                "channel_name": info.get("channel_name", ""),
+                "flags": flags,
+            })
+            if any(f.startswith("频道国家=") for f in flags):
+                GATE_STATS["non_kr"] += 1
+
+    survivors = in_band
+    if vertical_gate and roots:
+        survivors = []
+        for info in in_band:
+            keep, why, flags = apply_vertical_gate(
+                info, roots, titles_by_channel.get(info["channel_id"], []),
+                info["channel_id"] in from_channel_search)
+            if not keep:
+                GATE_STATS["offtopic_dropped"].append({
+                    "channel_id": info["channel_id"],
+                    "channel_name": info.get("channel_name", ""),
+                    "subscribers": info.get("subscribers", 0),
+                    "why": why,
+                })
+                continue
+            _flag(info, flags)
+            survivors.append(info)
+        _say(f"垂类闸门（0 units）：{len(in_band)} → {len(survivors)}，"
+             f"淘汰 {len(GATE_STATS['offtopic_dropped'])} 个跑题号")
+
+    candidates = survivors
     if shop_gate:
         candidates = []
-        for info in in_band:
+        for info in survivors:
             keep, why, flags = apply_shop_gate(
                 info, titles_by_channel.get(info["channel_id"], []))
             if not keep:
@@ -1285,25 +1486,15 @@ def search_and_verify(keyword: str, api_key: str, quota: QuotaTracker,
                     "why": why,
                 })
                 continue
-            if flags:
-                # verify_channel 是原地 update 后返回同一个 dict，
-                # 所以挂在这里的标记能一路带到界面和网红库，不用改任何函数签名
-                info["gate_flags"] = flags
-                GATE_STATS["flagged"].append({
-                    "channel_id": info["channel_id"],
-                    "channel_name": info.get("channel_name", ""),
-                    "flags": flags,
-                })
-                if any(f.startswith("频道国家=") for f in flags):
-                    GATE_STATS["non_kr"] += 1
+            _flag(info, flags)
             candidates.append(info)
         n_drop = len(GATE_STATS["shop_dropped"])
-        if n_drop or GATE_STATS["flagged"]:
-            _say(f"店铺闸门（0 units）：淘汰 {n_drop} 个带货/直播号、"
-                 f"标记 {len(GATE_STATS['flagged'])} 个待人工看 → 省下约 {2 * n_drop} units")
+        _say(f"店铺闸门（0 units）：淘汰 {n_drop} 个带货/直播号、"
+             f"标记 {len(GATE_STATS['flagged'])} 个待人工看 → 省下约 "
+             f"{2 * (n_drop + len(GATE_STATS['offtopic_dropped']))} units")
 
             
-    # Step 6: 逐个验证活跃度 + 评分（全部保留，阈值分流交给界面）
+    # Step 8: 逐个验证活跃度 + 评分（全部保留，阈值分流交给界面）
     verified = []
     total = len(candidates)
     for i, ch in enumerate(candidates):
