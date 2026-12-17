@@ -179,10 +179,6 @@ from ai_analyzer import (analyze_channels, ai_ready, AI_CATEGORY_TABLE, CATEGORY
 from naver_api import (naver_ready, mine_by_keyword, resolve_manual_list, naver_scores,
                        refresh_naver_record, get_blog_stats, parse_blog_id)
 
-try:                      # 新模块坏了也不能拖垮整站
-    import discovery_ui
-except Exception:         # noqa: BLE001
-    discovery_ui = None
 
 def _cat_export_label(cat) -> str:
     """垂类导出标签：韩文垂类 → 「韩文（英文官方名）」；非标准垂类（老中文垂类等）原样返回"""
@@ -4392,10 +4388,52 @@ with tab_settings:
             value=int(config.get("window_days", 90)), step=30,
             help="窗口越大挖到的人越多，不额外花配额。90天=只看最近三个月更新的",
         )
+        # 召回方式（决定搜到的是不是对口的频道）
+        st.markdown("")
+        st.markdown("#### 🎯 召回方式（决定搜回来的是不是对口的频道）")
+        _RM_LABELS = [
+            "只搜视频（默认，配额与旧版一致）",
+            "频道搜索 ＋ 视频搜索（更对口、量更大，+100 配额）",
+            "只搜频道（最准最省，但频道名是人名的博主会漏）",
+        ]
+        _RM_VALUES = {"video": _RM_LABELS[0], "both": _RM_LABELS[1], "channel": _RM_LABELS[2]}
+        _rm_now = _RM_VALUES.get(str(config.get("recall_mode", "video")), _RM_LABELS[0])
+        rm_label = st.selectbox(
+            "怎么召回候选频道", _RM_LABELS, index=_RM_LABELS.index(_rm_now),
+            help="搜视频＝问「最近谁发过一条提到这个词的视频」，于是银发健康号只要顺带提一句运动鞋就会混进来；"
+                 "搜频道＝问「哪些频道本身就是干这个的」，YouTube 按频道名＋简介＋自填标签排序，跑题号进不来。"
+                 "选「频道＋视频」时建议把上面 Shorts 专项和双排序关掉：400 → 300 配额，反而更省、还更对口",
+        )
+        new_recall_mode = next(k for k, v in _RM_VALUES.items() if v == rm_label)
+        new_channel_results = st.number_input(
+            "频道搜索抓几个（一页最多 50）", min_value=10, max_value=100,
+            value=int(config.get("channel_results", 50)), step=10,
+            help="只在上面选了带「频道搜索」的方式时才生效。50 个＝1 页＝100 配额；100 个＝2 页＝200 配额",
+        )
+
+        # 精度闸门（0 配额）
+        st.markdown("")
+        st.markdown("#### 🚧 精度闸门（0 配额，在花钱验证之前先筛一轮）")
+        st.caption("这两道闸门用的是搜索**已经付费带回来**的文本（频道名＋简介＋视频标题），"
+                   "不额外花任何配额，还能省下被淘汰频道的验证开销（2 配额/个）。"
+                   "全部关掉＝行为与旧版完全一致。")
+        new_vertical_gate = st.toggle(
+            "垂类闸门：淘汰跑题号", value=bool(config.get("vertical_gate", True)),
+            help="频道名和简介里一个垂类词都没有（含同族说法，如 운동화→스니커즈/러닝화/나이키/뉴발란스）、"
+                 "又只靠一条视频蹭进来的，判为跑题号淘汰。专治「搜运动鞋出来一堆银发健康号」",
+        )
+        new_shop_gate = st.toggle(
+            "店铺闸门：淘汰带货号／直播带货号", value=bool(config.get("shop_gate", True)),
+            help="命中 ≥2 个韩语电商直播特征词（라이브쇼핑／착샷／초특가／1+1／무배／스마트스토어…）"
+                 "且达人特征词 ≤1 个 → 淘汰。拿不准的只打标记、不淘汰",
+        )
+
         _cost_hint = estimate_search_cost({
             "results_per_keyword": new_results_per_keyword,
             "shorts_mode": new_shorts_mode,
             "dual_order": new_dual_order,
+            "recall_mode": new_recall_mode,
+            "channel_results": new_channel_results,
         })
         st.caption(f"💸 按当前设置，每个关键词搜索约 {_cost_hint} 配额（不含验证，每频道约2-3）· 每天免费 10,000")
 
@@ -4466,6 +4504,11 @@ with tab_settings:
                 "shorts_mode": new_shorts_mode,
                 "dual_order": new_dual_order,
                 "window_days": new_window,
+                # 召回方式 + 精度闸门
+                "recall_mode": new_recall_mode,
+                "channel_results": new_channel_results,
+                "vertical_gate": new_vertical_gate,
+                "shop_gate": new_shop_gate,
                 "weights": {
                     "relevance": w_rel, "data_health": w_data,
                     "frequency": w_freq, "commercial": w_comm,
