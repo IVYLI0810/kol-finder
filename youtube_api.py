@@ -76,6 +76,10 @@ DEFAULT_CONFIG = {
     "shorts_mode": True,
     # 双排序：同词按"时间+相关性"各搜一遍，挖到更多不同类型的频道（每词+100配额）
     "dual_order": True,
+    # ---------- 精度闸门（0 配额） ----------
+    # 店铺/直播带货号闸门：打在「已经付费拿回来的免费文本」上（频道名 + 搜索结果视频标题），
+    # 命中即硬淘汰，不再花 2 units 去 verify。关掉后行为与改动前完全一致。
+    "shop_gate": True,
 }
 
 # ============================================================
@@ -1102,6 +1106,80 @@ def _merge_videos(base: list[dict], extra: list[dict]) -> list[dict]:
     return merged
 
 
+# ============================================================
+# 店铺 / 直播带货号闸门（0 配额）
+#
+# 为什么需要：搜索已限定 regionCode=KR + relevanceLanguage=ko，订阅区间和近30天活跃
+# 也都在卡，但真正污染结果的不是外语号——是韩国本土的店铺号和直播带货号：
+# 韩文标题、订阅数落在区间、天天开播，三道闸门全部放行。
+# 判据打在「已经付费拿回来的免费文本」上（channels.list 的频道名/简介 + search.list
+# 的视频标题），所以在花 2 units 做 verify 之前就能淘汰，既提准又省配额。
+#
+# 词表口径来自离线复验：对 20 个真达人零误杀。刻意不收裸「라이브」（会命中
+# 마이라이브러리 这类频道名）和「정품」（会命中讲假货的达人内容）。
+# ============================================================
+
+SHOP_WORDS = [
+    "쇼핑몰", "라이브쇼핑", "라이브 스트리밍 중", "【LIVE】", "라이브에서",
+    "초특가", "정사이즈", "착샷", "1+1", "무료배송", "입고", "재입고",
+    "쿠폰", "행사", "할인 프로모션", "구매링크", "스마트스토어", "official store",
+    "특가", "세일", "할인", "라이브방송", "라이브 예", "고퀄", "브랜드상품", "무배",
+    "창고", "도매", "수입 대행", "give away",
+]
+
+CREATOR_WORDS = [
+    "코디", "추천", "리뷰", "후기", "언박싱", "하울", "루틴", "꿀템", "셀프",
+    "스타일링", "브이로그", "일상", "ASMR", "시술", "강의", "팁",
+]
+
+# 每轮 search_and_verify 的闸门统计，界面层可选读取（不影响返回值和任何老调用）
+GATE_STATS: dict = {"shop_dropped": [], "flagged": [], "non_kr": 0}
+
+
+def shop_signal(name: str, titles: list[str], description: str = "") -> tuple[list, list, list]:
+    """
+    数一数店铺特征词和达人特征词。
+    返回 (强信号店铺词, 强信号达人词, 简介里的店铺词)。
+
+    强信号只看频道名 + 视频标题：这两处是店铺号自己写的招牌话术，最不会冤枉人。
+    简介太长、真达人也会写「合作/优惠」，所以简介命中只作软标记，不参与硬淘汰。
+    """
+    strong = " ".join([name or ""] + [t for t in (titles or [])[:10] if t]).lower()
+    hit_shop = [w for w in SHOP_WORDS if w.lower() in strong]
+    hit_cre = [w for w in CREATOR_WORDS if w.lower() in strong]
+    desc = (description or "").lower()
+    hit_desc = [w for w in SHOP_WORDS if w.lower() in desc]
+    return hit_shop, hit_cre, hit_desc
+
+
+def apply_shop_gate(info: dict, titles: list[str]) -> tuple[bool, str, list[str]]:
+    """
+    对单个候选频道跑闸门。返回 (是否保留, 淘汰原因, 软标记列表)。
+    规则（离线复验过的口径）：
+      · 店铺词 ≥2 且达人词 ≤1 → 硬淘汰
+      · 店铺词 ≥2 但达人词 ≥2 → 保留，打「疑似店铺，需人看」
+      · 简介里店铺词 ≥3 且强信号没判死 → 保留，打软标记
+      · country 非 KR → 只打标记不淘汰（韩国人海外建号很常见，硬卡会误杀）
+    """
+    flags: list[str] = []
+    hit_shop, hit_cre, hit_desc = shop_signal(
+        info.get("channel_name", ""), titles, info.get("description", ""))
+
+    if len(hit_shop) >= 2 and len(hit_cre) <= 1:
+        return False, f"店铺/直播带货号（命中 {'+'.join(hit_shop[:3])}）", flags
+
+    if len(hit_shop) >= 2:
+        flags.append(f"疑似店铺（{'+'.join(hit_shop[:3])}，但达人词 {len(hit_cre)} 个，需人看）")
+    elif len(hit_desc) >= 3 and len(hit_cre) <= 1:
+        flags.append(f"简介含促销话术（{'+'.join(hit_desc[:3])}，需人看）")
+
+    country = (info.get("country") or "").upper()
+    if country and country != "KR":
+        flags.append(f"频道国家={country}")
+
+    return True, "", flags
+
+
 def search_and_verify(keyword: str, api_key: str, quota: QuotaTracker,
                       config: dict = None, db_records: list[dict] = None,
                       order: str = "date", status_cb=None,
@@ -1138,6 +1216,7 @@ def search_and_verify(keyword: str, api_key: str, quota: QuotaTracker,
     window_days = int(config.get("window_days", 90))
     shorts_mode = bool(config.get("shorts_mode", True))
     dual_order = bool(config.get("dual_order", True))
+    shop_gate = bool(config.get("shop_gate", True))
 
     # Step 1: 搜索视频（翻页抓满配置条数）
     _say(f"正在搜索视频（最多 {results_per_keyword} 条）…")
@@ -1165,8 +1244,12 @@ def search_and_verify(keyword: str, api_key: str, quota: QuotaTracker,
     if not videos:
         return []
 
-    # Step 2: 提取唯一频道ID
-    channel_ids = list(dict.fromkeys(v["channel_id"] for v in videos))
+    # Step 2: 提取唯一频道ID，同时把搜索结果的视频标题按频道归堆
+    # 标题是 search.list 已经付费带回来的字段，以前整列丢掉；店铺闸门要用它，0 额外配额
+    titles_by_channel: dict[str, list[str]] = {}
+    for v in videos:
+        titles_by_channel.setdefault(v["channel_id"], []).append(v.get("title") or "")
+    channel_ids = list(titles_by_channel)   # dict 保序，与原来的 dict.fromkeys 等价
 
     # Step 3: 去重过滤
     channel_ids = [cid for cid in channel_ids if not should_exclude(cid, db_records, config)]
@@ -1180,11 +1263,44 @@ def search_and_verify(keyword: str, api_key: str, quota: QuotaTracker,
         return []
 
     # Step 5: 按订阅量初筛
-    candidates = []
+    in_band = []
     for cid, info in channels.items():
-        # 不再卡频道 country：搜索已限定 regionCode=KR＋韩语，这里只按订阅量初筛，避免误杀
+        # country 不硬卡：韩国人海外建号很常见，硬卡会误杀，下面闸门只给它打标记
         if min_subs <= info["subscribers"] <= max_subs:
+            in_band.append(info)
+
+    # Step 5b: 店铺/直播带货号闸门（0 配额）——在掏 2 units 做 verify 之前先杀一轮
+    GATE_STATS.update(shop_dropped=[], flagged=[], non_kr=0)
+    candidates = in_band
+    if shop_gate:
+        candidates = []
+        for info in in_band:
+            keep, why, flags = apply_shop_gate(
+                info, titles_by_channel.get(info["channel_id"], []))
+            if not keep:
+                GATE_STATS["shop_dropped"].append({
+                    "channel_id": info["channel_id"],
+                    "channel_name": info.get("channel_name", ""),
+                    "subscribers": info.get("subscribers", 0),
+                    "why": why,
+                })
+                continue
+            if flags:
+                # verify_channel 是原地 update 后返回同一个 dict，
+                # 所以挂在这里的标记能一路带到界面和网红库，不用改任何函数签名
+                info["gate_flags"] = flags
+                GATE_STATS["flagged"].append({
+                    "channel_id": info["channel_id"],
+                    "channel_name": info.get("channel_name", ""),
+                    "flags": flags,
+                })
+                if any(f.startswith("频道国家=") for f in flags):
+                    GATE_STATS["non_kr"] += 1
             candidates.append(info)
+        n_drop = len(GATE_STATS["shop_dropped"])
+        if n_drop or GATE_STATS["flagged"]:
+            _say(f"店铺闸门（0 units）：淘汰 {n_drop} 个带货/直播号、"
+                 f"标记 {len(GATE_STATS['flagged'])} 个待人工看 → 省下约 {2 * n_drop} units")
 
             
     # Step 6: 逐个验证活跃度 + 评分（全部保留，阈值分流交给界面）
