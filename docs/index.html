@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>网红库 · KOL Finder</title>
+<style>
+  :root {
+    --bg:#f5f5f7; --surface:#fff; --inset:#fbfbfd;
+    --ink:#1d1d1f; --ink-2:#6e6e73; --ink-3:#86868b;
+    --hair:rgba(0,0,0,.10); --hair-soft:rgba(0,0,0,.06);
+    --accent:#0071e3; --accent-dk:#0060c0;
+    --ok:#248a3d; --warn:#8a5200; --bad:#c1271d;
+    --shadow-s:0 1px 2px rgba(0,0,0,.04);
+    --shadow-m:0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.055);
+    --ease:cubic-bezier(.28,.11,.32,1);
+    --font:-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
+    --font-d:-apple-system,BlinkMacSystemFont,'SF Pro Display','SF Pro Text','Helvetica Neue','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
+  }
+  * { box-sizing:border-box; }
+  html { font-size:clamp(16px, 1.05vw, 19px); }
+  body {
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:var(--font); font-size:15px; line-height:1.5;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap { max-width:1240px; margin:0 auto; padding:clamp(20px,3vh,44px) clamp(16px,3vw,40px) 80px; }
+
+  header { text-align:center; padding:clamp(10px,2vh,26px) 0 6px; }
+  .logo {
+    width:52px; height:52px; margin:0 auto 14px; border-radius:14px;
+    background:linear-gradient(150deg,#1d1d1f,#48484d); color:#fff;
+    display:flex; align-items:center; justify-content:center; font-size:22px;
+    box-shadow:0 2px 6px rgba(0,0,0,.16), 0 10px 26px rgba(0,0,0,.13);
+  }
+  h1 { font-family:var(--font-d); font-size:clamp(28px,3.4vw,40px); font-weight:600; letter-spacing:-.026em; margin:0 0 6px; }
+  .sub { color:var(--ink-2); font-size:clamp(13px,1.1vw,15px); margin:0; }
+
+  .stats {
+    display:flex; background:var(--inset); border:1px solid var(--hair-soft);
+    border-radius:13px; margin:26px 0 18px; overflow:hidden;
+  }
+  .stats div { flex:1; padding:12px 16px; border-left:1px solid var(--hair-soft); text-align:center; }
+  .stats div:first-child { border-left:none; }
+  .stats b { display:block; font-family:var(--font-d); font-size:clamp(20px,2.2vw,28px); font-weight:600; letter-spacing:-.022em; font-variant-numeric:tabular-nums; }
+  .stats span { font-size:11.5px; color:var(--ink-3); }
+
+  .bar {
+    display:flex; gap:10px; flex-wrap:wrap; align-items:center;
+    background:var(--surface); border:1px solid var(--hair-soft); border-radius:16px;
+    padding:12px 14px; box-shadow:var(--shadow-s); margin-bottom:14px;
+  }
+  .bar input {
+    flex:1; min-width:180px; height:40px; padding:0 16px;
+    border:1px solid var(--hair); border-radius:980px; background:var(--inset);
+    font:inherit; font-size:14px; color:var(--ink); outline:none;
+    transition:border-color .3s var(--ease), box-shadow .3s var(--ease);
+  }
+  .bar input:focus { border-color:var(--accent); box-shadow:0 0 0 3.5px rgba(0,113,227,.18); background:var(--surface); }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; }
+  .chip {
+    padding:7px 14px; border-radius:980px; border:1px solid var(--hair);
+    background:var(--surface); color:var(--ink-2); font-size:13px; cursor:pointer;
+    transition:background-color .3s var(--ease), color .3s var(--ease);
+  }
+  .chip:hover { background:rgba(0,0,0,.045); }
+  .chip.on { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:500; }
+
+  .card { background:var(--surface); border:1px solid var(--hair-soft); border-radius:16px; box-shadow:var(--shadow-s); overflow:hidden; }
+  .row {
+    display:grid; grid-template-columns:minmax(170px,2.3fr) minmax(120px,1.4fr) 92px 60px minmax(84px,1fr) minmax(70px,.9fr);
+    gap:14px; align-items:center; padding:12px 20px;
+    border-top:1px solid var(--hair-soft); transition:background-color .25s var(--ease);
+  }
+  .row:first-child { border-top:none; }
+  .row:hover { background:var(--inset); }
+  .row.head { background:var(--inset); border-top:none; padding:9px 20px; }
+  .row.head span { font-size:11.5px; color:var(--ink-3); font-weight:500; letter-spacing:0; }
+  .name a { font-size:14.5px; font-weight:600; color:var(--ink); text-decoration:none; letter-spacing:-.015em; }
+  .name a:hover { color:var(--accent); }
+  .mail { font-size:11px; color:var(--ink-3); word-break:break-all; margin-top:2px; }
+  .cats { display:flex; flex-direction:column; gap:3px; align-items:flex-start; }
+  .tag { padding:2px 9px; border-radius:980px; font-size:10.5px; background:rgba(0,113,227,.10); color:var(--accent-dk); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; }
+  .tag.biz { background:rgba(255,149,0,.15); color:var(--warn); }
+  .num { font-size:13px; font-weight:500; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .score { font-family:var(--font-d); font-size:15px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .pill { display:inline-block; padding:3px 11px; border-radius:980px; font-size:11.5px; font-weight:500; white-space:nowrap; }
+  .s-new { background:rgba(0,113,227,.10); color:var(--accent-dk); }
+  .s-mail { background:rgba(255,149,0,.15); color:var(--warn); }
+  .s-in { background:rgba(52,199,89,.15); color:var(--ok); }
+  .s-no { background:rgba(255,59,48,.10); color:var(--bad); }
+  .s-out { background:rgba(0,0,0,.055); color:var(--ink-2); }
+  .who { font-size:12px; color:var(--ink-2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+  .pager { display:flex; justify-content:center; align-items:center; gap:16px; margin-top:18px; }
+  .pager button {
+    height:38px; padding:0 20px; border-radius:980px; border:1px solid var(--hair);
+    background:var(--surface); color:var(--accent); font:inherit; font-size:14px; cursor:pointer;
+    transition:background-color .3s var(--ease);
+  }
+  .pager button:hover:not(:disabled) { background:rgba(0,113,227,.06); }
+  .pager button:disabled { color:var(--ink-3); cursor:default; }
+  .pager span { font-size:13px; color:var(--ink-2); font-variant-numeric:tabular-nums; }
+
+  .state { text-align:center; padding:60px 20px; color:var(--ink-2); font-size:14px; }
+  footer { text-align:center; color:var(--ink-3); font-size:12px; margin-top:28px; }
+
+  @media (max-width:860px) {
+    .row { grid-template-columns:minmax(140px,2fr) 84px 56px minmax(80px,1fr); }
+    .cats, .who { display:none; }
+    .row.head span:nth-child(2), .row.head span:nth-child(6) { display:none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">✦</div>
+    <h1>网红库</h1>
+    <p class="sub">韩国 YouTube · Naver 达人｜实时读取，只读镜像</p>
+  </header>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="bar">
+    <input id="q" type="search" placeholder="搜名字 / 邮箱 / 垂类" autocomplete="off">
+    <div class="chips" id="chips"></div>
+  </div>
+
+  <div class="card" id="list"><div class="state">加载中…</div></div>
+
+  <div class="pager">
+    <button id="prev">上一页</button>
+    <span id="pageinfo"></span>
+    <button id="next">下一页</button>
+  </div>
+
+  <footer>数据源：Supabase · 本页只读，改状态请回 KOL Finder 主站</footer>
+</div>
+
+<script>
+(function () {
+  var URL = "https://webjrwzorxxlqrcrrnro.supabase.co";
+  var KEY = "sb_publishable_eUDicGLoUiNhPO04S6iz8g_UX_SkSCH";
+  var PAGE = 30;
+  var rows = [], view = [], page = 0, status = "全部";
+
+  var STATUS_CLS = { "新发现":"s-new", "已发邮件":"s-mail", "已引入":"s-in", "已拒绝":"s-no", "已淘汰":"s-out" };
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c];
+    });
+  }
+
+  function load() {
+    var sel = "channel_name,channel_url,subscribers,score_total,status,category,content_category,discovered_by,emails";
+    var p = 0, acc = [];
+    function step() {
+      return fetch(URL + "/rest/v1/influencers?select=" + encodeURIComponent(sel) +
+                   "&order=subscribers.desc&limit=1000&offset=" + (p * 1000),
+                   { headers: { apikey: KEY, Authorization: "Bearer " + KEY } })
+        .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+        .then(function (d) {
+          acc = acc.concat(d);
+          if (d.length === 1000 && p < 4) { p++; return step(); }
+          return acc;
+        });
+    }
+    step().then(function (d) {
+      rows = d;
+      buildChips();
+      renderStats();
+      apply();
+    }).catch(function (e) {
+      document.getElementById("list").innerHTML =
+        '<div class="state">读不到数据：' + esc(e.message) + "<br>检查网络或钥匙是否过期</div>";
+    });
+  }
+
+  function buildChips() {
+    var names = ["全部", "新发现", "已发邮件", "已引入", "已拒绝", "已淘汰"];
+    var el = document.getElementById("chips");
+    el.innerHTML = names.map(function (n) {
+      return '<button class="chip' + (n === status ? " on" : "") + '" data-s="' + n + '">' + n + "</button>";
+    }).join("");
+    el.onclick = function (ev) {
+      var b = ev.target.closest(".chip");
+      if (!b) return;
+      status = b.dataset.s;
+      page = 0;
+      buildChips();
+      apply();
+    };
+  }
+
+  function renderStats() {
+    var n = rows.length;
+    var by = function (s) { return rows.filter(function (r) { return r.status === s; }).length; };
+    var subs = rows.reduce(function (a, r) { return a + (r.subscribers || 0); }, 0);
+    document.getElementById("stats").innerHTML =
+      "<div><b>" + n.toLocaleString() + "</b><span>库内达人</span></div>" +
+      "<div><b>" + by("新发现") + "</b><span>待联系</span></div>" +
+      "<div><b>" + by("已发邮件") + "</b><span>已发邮件</span></div>" +
+      "<div><b>" + by("已引入") + "</b><span>已引入</span></div>" +
+      "<div><b>" + (subs / 1e8).toFixed(2) + " 亿</b><span>订阅总量</span></div>";
+  }
+
+  function apply() {
+    var q = document.getElementById("q").value.trim().toLowerCase();
+    view = rows.filter(function (r) {
+      if (status !== "全部" && r.status !== status) return false;
+      if (!q) return true;
+      return ((r.channel_name || "") + " " + (r.emails || "") + " " + (r.category || "") + " " +
+              (r.content_category || "")).toLowerCase().indexOf(q) >= 0;
+    });
+    page = 0;
+    paint();
+  }
+
+  function paint() {
+    var total = Math.max(1, Math.ceil(view.length / PAGE));
+    if (page > total - 1) page = total - 1;
+    var slice = view.slice(page * PAGE, page * PAGE + PAGE);
+    var el = document.getElementById("list");
+    if (!slice.length) { el.innerHTML = '<div class="state">没有匹配的达人</div>'; }
+    else {
+      el.innerHTML =
+        '<div class="row head"><span>频道 / 邮箱</span><span>垂类</span><span>订阅</span><span>评分</span><span>状态</span><span>挖掘人</span></div>' +
+        slice.map(function (r) {
+          return '<div class="row">' +
+            '<div class="name"><a href="' + esc(r.channel_url || "#") + '" target="_blank" rel="noopener">' + esc(r.channel_name) + "</a>" +
+              '<div class="mail">📧 ' + esc(r.emails || "未公开") + "</div></div>" +
+            '<div class="cats"><span class="tag">🎬 ' + esc(r.content_category || "—") + '</span><span class="tag biz">🛍 ' + esc(r.category || "—") + "</span></div>" +
+            '<div class="num">📺 ' + (r.subscribers || 0).toLocaleString() + "</div>" +
+            '<div class="score">⭐ ' + esc(r.score_total == null ? "-" : r.score_total) + "</div>" +
+            '<div><span class="pill ' + (STATUS_CLS[r.status] || "s-out") + '">' + esc(r.status || "—") + "</span></div>" +
+            '<div class="who">👤 ' + esc(r.discovered_by || "—") + "</div>" +
+          "</div>";
+        }).join("");
+    }
+    document.getElementById("pageinfo").textContent =
+      "第 " + (page + 1) + " / " + total + " 页 · 共 " + view.length + " 人";
+    document.getElementById("prev").disabled = page === 0;
+    document.getElementById("next").disabled = page >= total - 1;
+  }
+
+  document.getElementById("q").addEventListener("input", apply);
+  document.getElementById("prev").onclick = function () { page--; paint(); };
+  document.getElementById("next").onclick = function () { page++; paint(); };
+  load();
+})();
+</script>
+</body>
+</html>
