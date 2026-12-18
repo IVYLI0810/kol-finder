@@ -547,8 +547,19 @@ st.markdown("""
        千万不能加在 stHorizontalBlock 上——按钮列里还嵌套了一个小横向区块，会被移两次。
        这个 -8px 是按下面 .row-name(13px)/.row-email(10.5px) 的字号算出来的，
        改字号就要跟着微调。 */
-    [data-testid="stVerticalBlock"]:has(> .element-container .kol-row-marker) .stMarkdown { transform: translateY(-8px); }
+    /* 主体五格网格：所有行共用同一套列宽，列对齐由 CSS 保证。
+       旧的 -8px 上移补偿是给「多个 st.columns 各自顶格」 era 打的补丁，
+       换成 grid + 整行垂直居中后不再需要，留着反而错位。 */
+    [data-testid="stVerticalBlock"]:has(> .element-container .kol-row-marker) .stMarkdown { transform: none; }
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-row-marker) .stMarkdown p { margin: 0 !important; line-height: 1.25; }
+    .rowgrid {
+        display: grid;
+        grid-template-columns: minmax(150px, 2.2fr) minmax(110px, 1.4fr) 88px 58px minmax(72px, 0.9fr);
+        gap: 14px; align-items: center;
+    }
+    .rowgrid .rg-name { min-width: 0; }
+    .rowgrid .rg-cats { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }
+    .rowgrid .rg-num, .rowgrid .rg-who { white-space: nowrap; }
     .row-name a { font-size: 13px; font-weight: 600; color: var(--kf-ink); text-decoration: none; letter-spacing: -0.015em; }
     .row-name a:hover { color: var(--kf-accent); }
     .row-email { font-size: 10.5px; color: var(--kf-ink-3); word-break: break-all; }
@@ -3727,9 +3738,11 @@ def _library_fragment():
                     discoverer = rec.get("discovered_by", "")
                     email = rec.get("emails", "")
 
-                    # 一行八列：勾选 · 频道/邮箱 · 垂类 · 订阅 · 评分 · 状态 · 挖掘人 · 操作
+                    # 一行四列：勾选 · 主体信息(手写HTML网格) · 状态 · 邮件
+                    # 刷新/移除收进顶部批量操作栏（刷新选中 / 批量删除），行内不再放按钮：
+                    # 每个 Streamlit 控件都拖着自己的外边距，行内控件越少列越齐。
                     _cid = rec.get("channel_id", "")
-                    r0, r1, r2, r3, r4, r5, r6, r7 = st.columns([0.4, 2.4, 1, 0.9, 0.7, 1.2, 0.9, 1.9])
+                    r0, r1, r5, r7 = st.columns([0.35, 6.6, 1.5, 1.1])
                     with r0:
                         st.checkbox("选", key=f"bchk_{_cid}", on_change=_on_batch_check, args=(_cid,),
                                     label_visibility="collapsed", help="勾选后可批量操作")
@@ -3739,19 +3752,19 @@ def _library_fragment():
                                   if _is_nv_l else '')
                     _subs_icon = "👥" if _is_nv_l else "📺"
                     with r1:
+                        # 主体五格用 CSS grid 排，所有行共用同一套列宽 → 天然对齐，
+                        # 不再靠多个 st.columns 各自顶格拼凑。
                         _render_html(
-                            f'<span class="row-name"><a href="{url}" target="_blank">{_safe(name)}</a></span> {_nv_chip_l}<br>'
-                            f'<span class="row-email">📧 {_safe(email) if email else "未公开"}</span>'
+                            '<div class="rowgrid">'
+                            f'<div class="rg-name"><span class="row-name"><a href="{url}" target="_blank">{_safe(name)}</a></span> {_nv_chip_l}'
+                            f'<br><span class="row-email">📧 {_safe(email) if email else "未公开"}</span></div>'
+                            f'<div class="rg-cats"><span class="cat-tag row-cat" title="内容垂类：频道在拍什么">🎬 {_safe(ccat) if ccat else "—"}</span>'
+                            f'<span class="cat-tag row-cat" title="带货垂类：适合挂哪类商品链接">🛍 {_safe(cat)}</span></div>'
+                            f'<div class="rg-num"><span class="row-num">{_subs_icon} {subs:,}</span></div>'
+                            f'<div class="rg-num"><span class="row-num">⭐ {score}</span></div>'
+                            f'<div class="rg-who"><span class="row-who">👤 {_safe(discoverer) if discoverer else "—"}</span></div>'
+                            '</div>'
                         )
-                    with r2:
-                        _render_html(
-                            f'<span class="cat-tag row-cat" title="内容垂类：频道在拍什么">🎬 {_safe(ccat) if ccat else "—"}</span><br>'
-                            f'<span class="cat-tag row-cat" title="带货垂类：适合挂哪类商品链接">🛍 {_safe(cat)}</span>'
-                        )
-                    with r3:
-                        _render_html(f'<span class="row-num">{_subs_icon} {subs:,}</span>')
-                    with r4:
-                        _render_html(f'<span class="row-num">⭐ {score}</span>')
                     with r5:
                         _ST_OPTS_L = ["新发现", "已发邮件", "已引入", "已拒绝", "已淘汰"]
                         # 组件残值优先于 index：先用库里最新状态校准，外部改了不会显示旧值。
@@ -3765,40 +3778,10 @@ def _library_fragment():
                         _status_date = _status_date_html(status, rec.get("email_sent_date"), rec.get("introduced_date"), rec.get("status_date"))
                         if _status_date:
                             _render_html(_status_date)
-                    with r6:
-                        _render_html(f'<span class="row-who">👤 {_safe(discoverer) if discoverer else "—"}</span>')
                     with r7:
-                        a_rc, a_rm, a_ml = st.columns([1.3, 1.3, 2.2])
-                        with a_rc:
-                            is_owner = discoverer == st.session_state.get("user_name", "")
-                            if is_owner:
-                                do_refresh = st.button("🔄 刷新", key=f"lrc_{idx}", help="刷新数据",
-                                                       use_container_width=True)
-                            else:
-                                st.button("🔄 刷新", key=f"lrc_{idx}", help="只能刷新自己挖掘的网红",
-                                          disabled=True, use_container_width=True)
-                                do_refresh = False
-                        with a_rm:
-                            do_remove = st.button("🗑 移除", key=f"lrm_{idx}", help="从库中移除",
-                                                  use_container_width=True)
-                        with a_ml:
-                            do_mail = st.button("📧 邮件", key=f"lmail_{idx}", use_container_width=True)
-                        if do_mail:
-                            bd_email_dialog(rec, in_lib=True)
-
-                    # 单条刷新处理
-                    if do_refresh:
-                        ok, msg = _refresh_one_channel(
-                            rec.get("channel_id", ""), name, rec.get("category", ""), owner=discoverer
-                        )
-                        if ok:
-                            st.success(msg)
-                        else:
-                            st.error(msg)
-
-                    # 删除处理（弹窗二次确认，防手滑误删）
-                    if do_remove:
-                        _remove_confirm_dialog(rec)
+                        do_mail = st.button("📧 邮件", key=f"lmail_{idx}", use_container_width=True)
+                    if do_mail:
+                        bd_email_dialog(rec, in_lib=True)
 
         # 导出（点按钮才拉全库；旧版每次页面刷新都搬一遍整库，含缩略图大字段）
         st.markdown("---")
