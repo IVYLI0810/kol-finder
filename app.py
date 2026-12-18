@@ -580,6 +580,7 @@ st.markdown("""
         border-right: 1px solid var(--kf-hair-soft);
     }
     section[data-testid="stSidebar"] > div:first-child { background: transparent; }
+    section[data-testid="stSidebar"] .stFormSubmitButton button { padding: 0 !important; }
 
     /* ---------- 按钮层级：一屏只留一个实心蓝 ----------
        实心蓝 = 主行动点（搜索/批量，即 form 提交按钮）。
@@ -2150,7 +2151,7 @@ def _render_result_card(ch: dict, rank: int, key_prefix: str):
 with st.sidebar:
     # ---------- 名字：下拉快选 / 新成员登记，记住在网址里 ----------
     st.markdown("### 👋 先选个名字")
-    st.caption("填一次，以后刷新都记得你")
+    st.caption("填一次就行")
 
     # 从网址参数恢复名字（刷新不丢）
     url_name = st.query_params.get("u", "")
@@ -2172,7 +2173,6 @@ with st.sidebar:
         default_idx = len(display_members)  # 默认落在"新成员"
 
     chosen = st.selectbox("你是谁？", options, index=default_idx, key="who_select")
-    st.caption("👆 老成员：直接点开选自己的名字；新成员：选「我是新成员」")
     # 「记住我」的结果提示放这里：点完会跳回下拉框选中态，写在新成员分支里永远渲染不到
     _render_flash("side_name")
 
@@ -2253,14 +2253,13 @@ with st.sidebar:
     # ---------- BD邮件身份：署名 + 卡考Talk ID（生成韩语BD邮件时用） ----------
     st.markdown("")
     st.markdown("#### 📧 BD邮件身份")
-    st.caption("生成韩语 BD 邮件时用，每人各填各的，互不影响")
 
     _cfg = st.session_state.config
     _ukey = st.session_state.user_name or "guest"
     _bd_gen = int(st.session_state.get("_bd_gen", 0))
 
     sb_sender = st.text_input(
-        "邮件署名（韩文/英文名）",
+        "邮件署名",
         value=_cfg.get("sender_name", ""),
         key=f"sb_sender_{_ukey}_{_bd_gen}",
         placeholder="例如：만의 或 Ivy",
@@ -2317,15 +2316,15 @@ with st.sidebar:
         _c_apply, _c_remember, _c_forget = st.columns([1, 1, 1])
         with _c_apply:
             _yt_apply = st.form_submit_button(
-                "✅ 应用", use_container_width=True,
+                "✅", use_container_width=True,
                 help="本次生效（不存进浏览器）。以前是边打字边自动生效，页面会一直闪，现在要点一下")
         with _c_remember:
             _yt_remember = st.form_submit_button(
-                "🔒 记住", use_container_width=True,
+                "🔒", use_container_width=True,
                 help="应用 + 存进你自己电脑的浏览器，刷新不用重填。不上传服务器")
         with _c_forget:
             _yt_forget = st.form_submit_button(
-                "🗑 忘掉", use_container_width=True,
+                "🗑", use_container_width=True,
                 help="把这个浏览器里记住的 Key 清掉")
 
     # 下面这些刻意留在表单外：浏览器记忆组件进表单会有读写时序问题
@@ -2348,7 +2347,7 @@ with st.sidebar:
         st.warning("已忘掉，下次要重新粘贴" if _cleared is not False
                    else "已清空本次的 Key，但浏览器记忆没加载出来，旧 Key 可能还在")
     _ls_note("YouTube Key")
-    st.caption("🔒 Key 只存在你自己浏览器，不上传服务器，全队互不影响 · 粘贴完记得点「应用」或「记住」")
+    st.caption("🔒 只存在你浏览器 · 粘贴后点「应用」")
 
     # ---------- 如何获取 API Key：点击展开看步骤 ----------
     with st.expander("📖 如何获取 API Key？（点我看步骤）"):
@@ -2392,15 +2391,15 @@ with st.sidebar:
         _cn_apply, _cn_remember, _cn_forget = st.columns([1, 1, 1])
         with _cn_apply:
             _nv_apply = st.form_submit_button(
-                "✅ 应用", use_container_width=True,
+                "✅", use_container_width=True,
                 help="本次生效（不存进浏览器）")
         with _cn_remember:
             _nv_remember = st.form_submit_button(
-                "🔒 记住", use_container_width=True,
+                "🔒", use_container_width=True,
                 help="应用 + 存进你自己电脑的浏览器，刷新不用重填。不上传服务器")
         with _cn_forget:
             _nv_forget = st.form_submit_button(
-                "🗑 忘掉", use_container_width=True,
+                "🗑", use_container_width=True,
                 help="把这个浏览器里记住的 Naver Key 清掉")
 
     # 浏览器记忆组件留在表单外，避免读写时序问题
@@ -2432,7 +2431,7 @@ with st.sidebar:
         st.warning("已忘掉，下次要重新粘贴" if _nv_clear is not False
                    else "已清空本次的 Naver Key，但浏览器记忆没加载出来，旧 Key 可能还在")
     _ls_note("Naver Key")
-    st.caption("🔒 Key 只存在你自己浏览器，不上传服务器 · 免费 25,000 次/天 · 粘贴完记得点「应用」或「记住」")
+    st.caption("🔒 只存在你浏览器 · 免费 25,000 次/天")
 
     with st.expander("📖 如何申请 Naver Key？（免费，点我看步骤）"):
         st.markdown("""
@@ -2506,7 +2505,7 @@ st.markdown("""
 <div class="app-hero">
     <div class="hero-logo">✦</div>
     <div class="hero-title">KOL Finder</div>
-    <div class="hero-sub">韩国 YouTube & Naver 网红挖掘 · 自动验证活跃 · 智能评分 · 公共库去重</div>
+    <div class="hero-sub">韩国 YouTube · Naver 网红挖掘｜自动验活 · 智能评分</div>
 </div>
 """, unsafe_allow_html=True)
 st.markdown("")
@@ -2520,20 +2519,20 @@ tab_search, tab_naver, tab_database, tab_import, tab_settings = st.tabs([
 # ============================================================
 
 with tab_search:
-    st.markdown("### 按关键词搜索活跃博主")
-    st.markdown("自动过滤：不活跃 / 订阅量不符 / 已在库中的博主")
+    st.markdown("### 搜索活跃博主")
+    st.markdown("自动过滤：不活跃 / 订阅不符 / 已在库")
     st.markdown("")
 
     if not st.session_state.api_key:
         st.info("👈 请先在左侧填入 YouTube API Key")
     else:
         # ---------- AI 生成关键词：给个垂类，AI 现写韩语搜索词 ----------
-        st.markdown("✨ **AI 生成关键词** · 告诉它想挖的垂类，自动产出韩语搜索词（点任意一个直接搜索）")
+        st.markdown("✨ **AI 生成关键词** · 说出垂类，自动产出韩语搜索词")
         _gc1, _gc2 = st.columns([4, 1])
         with _gc1:
             _ai_vertical = st.text_input(
                 "垂类", key="ai_vertical_input", label_visibility="collapsed",
-                placeholder="输入垂类，例：家居收纳 / 美甲 / 露营装备 / 文具",
+                placeholder="例：家居收纳 / 美甲 / 露营装备",
             )
         with _gc2:
             _gen_btn = st.button("✨ 生成关键词", use_container_width=True)
@@ -2561,7 +2560,7 @@ with tab_search:
         # 第二期起取消了"先选垂类"：点任意关键词直接搜，挖到的博主由 AI 自动判定垂类和相关度
         if "kw_group" not in st.session_state or st.session_state.kw_group not in KW_LIB:
             st.session_state.kw_group = next(iter(KW_LIB))
-        with st.expander("📚 现成关键词组（6 组实战验证过的）· 点开选用", expanded=False):
+        with st.expander("📚 现成关键词组（6 组）", expanded=False):
             _group_names = list(KW_LIB.keys())
             with st.container():
                 st.markdown('<div class="kwgroup-marker"></div>', unsafe_allow_html=True)
@@ -2586,11 +2585,11 @@ with tab_search:
         # 整块包进 st.form：打字、切换模式都只改浏览器里的草稿，
         # 必须点「搜索」或「批量」才提交 → 页面不再每敲一个字就重演一遍。
         if "search_order" not in st.session_state:
-            st.session_state.search_order = "🎯 按相关性（内容更对口）"
+            st.session_state.search_order = "🎯 按相关性（更对口）"
         with st.form("search_form", clear_on_submit=False):
             order_choice = st.radio(
                 "搜索模式",
-                ["🕐 按时间（新视频优先，小博主更多）", "🎯 按相关性（内容更对口）"],
+                ["🕐 按时间（新视频优先）", "🎯 按相关性（更对口）"],
                 index=0 if st.session_state.search_order.startswith("🕐") else 1,
                 horizontal=True,
                 key="search_mode_radio",
@@ -2599,7 +2598,7 @@ with tab_search:
             col1, col2, col3 = st.columns([3, 1, 1])
             with col1:
                 keyword_input = st.text_input(
-                    "搜索关键词", placeholder="也可以输入自定义关键词，例：자취방 꾸미기 가성비",
+                    "搜索关键词", placeholder="自定义关键词，例：자취방 꾸미기",
                     label_visibility="collapsed", key="keyword_input",
                 )
             with col2:
@@ -2883,7 +2882,7 @@ with tab_search:
                         use_container_width=True,
                     )
         elif not st.session_state.search_log:
-            st.info("💡 点击上方推荐关键词，或输入自定义关键词后点「搜索」")
+            st.info("💡 点上方关键词，或输入后点「搜索」")
 
         # 搜索历史
         if st.session_state.search_log:
