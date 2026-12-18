@@ -498,7 +498,7 @@ st.markdown("""
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-card-marker) div[data-baseweb="select"] > div { min-height: 34px !important; }
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-card-marker) .stTextInput input { height: 34px !important; }
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-card-marker) .stButton button[data-testid="stBaseButton-primary"] { width: 32px !important; height: 32px !important; min-height: 32px !important; font-size: 13px !important; }
-    [data-testid="stVerticalBlock"]:has(> .element-container .kol-card-marker) .stButton button:not([data-testid="stBaseButton-primary"]) { height: 34px !important; min-height: 34px !important; font-size: 12.5px !important; }
+    [data-testid="stVerticalBlock"]:has(> .element-container .kol-card-marker) .stButton button:not([data-testid="stBaseButton-primary"]) { height: 34px !important; min-height: 34px !important; font-size: 12.5px !important; white-space: nowrap !important; }
 
     /* ---------- 列表模式：一行一个博主 ---------- */
     .kol-row-marker { display: none; }
@@ -516,16 +516,28 @@ st.markdown("""
     [data-testid="stVerticalBlock"]:has(> .element-container .kwgroup-marker) .stButton button:not([data-testid="stBaseButton-primary"]):hover {
         background: rgba(0,113,227,.08) !important; color: var(--kf-accent-dk) !important;
     }
-    [data-testid="stVerticalBlock"]:has(> .element-container .kol-row-marker) {
+    /* ---------- 列表 = 一张白卡 + 发丝线分隔，不是 N 个漂浮盒子 ----------
+       外层容器（直接装着所有行的那个 stVerticalBlock）变成白卡，
+       行本身去掉边框圆角投影，只留一条发丝线分隔，悬停整行浅灰高亮。
+       嵌套 :has() 需要 Chrome 105+，Streamlit Cloud 的受众没问题。 */
+    [data-testid="stVerticalBlock"]:has(> .element-container [data-testid="stVerticalBlock"]:has(> .element-container .kol-row-marker)) {
         background: var(--kf-surface);
-        border: 1px solid var(--kf-hair); border-radius: 12px;
+        border: 1px solid var(--kf-hair-soft);
+        border-radius: 16px;
         box-shadow: var(--kf-shadow-s);
-        padding: 3px 14px;
+        padding: 4px 0;
+        overflow: hidden;
+    }
+    [data-testid="stVerticalBlock"]:has(> .element-container .kol-row-marker) {
+        background: transparent;
+        border: none; border-radius: 0; box-shadow: none;
+        border-top: 1px solid var(--kf-hair-soft);
+        padding: 10px 18px;
         gap: 0 !important;
-        transition: box-shadow .4s var(--kf-ease);
+        transition: background-color .25s var(--kf-ease);
     }
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-row-marker):hover {
-        box-shadow: var(--kf-shadow-m);
+        background: var(--kf-inset); box-shadow: none;
     }
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-row-marker) > .element-container { margin: 0 !important; }
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-row-marker) [data-testid="stHorizontalBlock"] { margin: 0 !important; gap: 10px; align-items: center !important; }
@@ -547,7 +559,7 @@ st.markdown("""
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-row-marker) [data-testid="stSelectbox"] [role="group"],
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-row-marker) div[data-baseweb="select"] > div { min-height: 28px !important; }
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-row-marker) .stButton button[data-testid="stBaseButton-primary"] { width: 24px !important; height: 24px !important; min-height: 24px !important; font-size: 11px !important; padding: 0 !important; }
-    [data-testid="stVerticalBlock"]:has(> .element-container .kol-row-marker) .stButton button:not([data-testid="stBaseButton-primary"]) { height: 24px !important; min-height: 24px !important; font-size: 11px !important; padding: 0 9px !important; }
+    [data-testid="stVerticalBlock"]:has(> .element-container .kol-row-marker) .stButton button:not([data-testid="stBaseButton-primary"]) { height: 26px !important; min-height: 26px !important; font-size: 11px !important; padding: 0 10px !important; white-space: nowrap !important; }
 
     /* ---------- 侧边栏：毛玻璃（苹果导航的同款配方） ---------- */
     section[data-testid="stSidebar"] {
@@ -558,15 +570,38 @@ st.markdown("""
     }
     section[data-testid="stSidebar"] > div:first-child { background: transparent; }
 
-    /* ---------- 按钮：苹果蓝胶囊，无描边无硬阴影
+    /* ---------- 按钮层级：一屏只留一个实心蓝 ----------
+       实心蓝 = 主行动点（搜索/批量，即 form 提交按钮）。
+       普通 st.button 一律「白底 + 蓝字 + 发丝线」的安静胶囊，
+       否则翻页/全选/邮件/刷新全蓝，等于没有层级，观感立刻廉价。
        注意：1.60 里 button 被 tooltip span 包了三层，必须用后代选择器（空格），
-       用 > 会完全匹配不到！
-       st.form 里的提交按钮 testid 是 stFormSubmitButton，不在 .stButton 下，
-       漏了它就会出现「一半蓝一半白」的按钮。 ---------- */
-    .stButton button, .stDownloadButton button, .stFormSubmitButton button {
+       用 > 会完全匹配不到！ ---------- */
+    .stButton button, .stDownloadButton button {
         border-radius: 980px !important; height: 42px; padding: 0 22px;
         font-weight: 400; font-family: var(--kf-font);
-        font-size: 15px; letter-spacing: -0.014em;
+        font-size: 15px; letter-spacing: -0.014em; white-space: nowrap;
+        border: 1px solid var(--kf-hair) !important;
+        background: var(--kf-surface) !important;
+        color: var(--kf-accent) !important;
+        box-shadow: none;
+        transition: background-color .3s var(--kf-ease), transform .3s var(--kf-ease),
+                    box-shadow .3s var(--kf-ease), border-color .3s var(--kf-ease);
+        display: inline-flex; align-items: center; justify-content: center;
+    }
+    .stButton button p, .stDownloadButton button p { margin: 0; color: inherit; }
+    .stButton button:hover, .stDownloadButton button:hover {
+        background: rgba(0,113,227,.06) !important; color: var(--kf-accent-dk) !important;
+        border-color: rgba(0,113,227,.35) !important;
+        box-shadow: none;
+    }
+    .stButton button:active, .stDownloadButton button:active {
+        transform: scale(.97); box-shadow: none !important;
+    }
+    /* 主行动点：form 提交按钮（搜索 / 批量）才是实心蓝 */
+    .stFormSubmitButton button {
+        border-radius: 980px !important; height: 42px; padding: 0 22px;
+        font-weight: 400; font-family: var(--kf-font);
+        font-size: 15px; letter-spacing: -0.014em; white-space: nowrap;
         border: none !important;
         background: var(--kf-accent) !important;
         color: #fff !important;
@@ -575,12 +610,12 @@ st.markdown("""
                     box-shadow .3s var(--kf-ease);
         display: inline-flex; align-items: center; justify-content: center;
     }
-    .stButton button p, .stDownloadButton button p, .stFormSubmitButton button p { margin: 0; color: inherit; }
-    .stButton button:hover, .stDownloadButton button:hover, .stFormSubmitButton button:hover {
+    .stFormSubmitButton button p { margin: 0; color: inherit; }
+    .stFormSubmitButton button:hover {
         background: var(--kf-accent-hi) !important; color: #fff !important;
         box-shadow: 0 4px 14px rgba(0,113,227,.26);
     }
-    .stButton button:active, .stDownloadButton button:active, .stFormSubmitButton button:active {
+    .stFormSubmitButton button:active {
         transform: scale(.97); box-shadow: none !important;
     }
     /* ---------- 图标按钮（🔄/🗑/×）：浅灰圆形，悬停变蓝 ---------- */
