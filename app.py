@@ -272,6 +272,20 @@ st.markdown("""
     }
     footer { visibility: hidden; }
 
+    /* ---------- 主内容区：灰底上的一张白卡片 ----------
+       苹果的节奏是「浅灰页面 + 白色内容面」。之前主内容直接摊在灰底上，
+       控件像飘在空中，整页显得空、散、没做完。
+       这里把 Streamlit 的主容器变成一张居中的白色圆角卡片承托全部内容。 */
+    [data-testid="stMainBlockContainer"] {
+        background: var(--kf-surface) !important;
+        border: 1px solid var(--kf-hair-soft);
+        border-radius: 24px;
+        box-shadow: var(--kf-shadow-m);
+        max-width: 1240px !important;
+        margin: 28px auto 56px !important;
+        padding: 8px clamp(24px, 3.4vw, 56px) 64px !important;
+    }
+
     /* ---------- 弹窗遮罩 ---------- */
     .stDialog {
         background: rgba(0, 0, 0, 0.40) !important;
@@ -546,8 +560,10 @@ st.markdown("""
 
     /* ---------- 按钮：苹果蓝胶囊，无描边无硬阴影
        注意：1.60 里 button 被 tooltip span 包了三层，必须用后代选择器（空格），
-       用 > 会完全匹配不到！ ---------- */
-    .stButton button, .stDownloadButton button {
+       用 > 会完全匹配不到！
+       st.form 里的提交按钮 testid 是 stFormSubmitButton，不在 .stButton 下，
+       漏了它就会出现「一半蓝一半白」的按钮。 ---------- */
+    .stButton button, .stDownloadButton button, .stFormSubmitButton button {
         border-radius: 980px !important; height: 42px; padding: 0 22px;
         font-weight: 400; font-family: var(--kf-font);
         font-size: 15px; letter-spacing: -0.014em;
@@ -559,12 +575,12 @@ st.markdown("""
                     box-shadow .3s var(--kf-ease);
         display: inline-flex; align-items: center; justify-content: center;
     }
-    .stButton button p, .stDownloadButton button p { margin: 0; color: inherit; }
-    .stButton button:hover, .stDownloadButton button:hover {
+    .stButton button p, .stDownloadButton button p, .stFormSubmitButton button p { margin: 0; color: inherit; }
+    .stButton button:hover, .stDownloadButton button:hover, .stFormSubmitButton button:hover {
         background: var(--kf-accent-hi) !important; color: #fff !important;
         box-shadow: 0 4px 14px rgba(0,113,227,.26);
     }
-    .stButton button:active, .stDownloadButton button:active {
+    .stButton button:active, .stDownloadButton button:active, .stFormSubmitButton button:active {
         transform: scale(.97); box-shadow: none !important;
     }
     /* ---------- 图标按钮（🔄/🗑/×）：浅灰圆形，悬停变蓝 ---------- */
@@ -583,16 +599,20 @@ st.markdown("""
         transform: scale(.93); box-shadow: none !important;
     }
 
-    /* ---------- Tabs：macOS/iOS 分段控件（灰槽 + 白色浮起选中项） ---------- */
+    /* ---------- Tabs：macOS/iOS 分段控件（灰槽 + 白色浮起选中项） ----------
+       分段控件必须是紧凑居中的一小条；通栏拉满会变成「水泥板」。 */
     .stTabs [role="tablist"] {
         gap: 2px; border-bottom: none;
         background: rgba(0,0,0,.055);
         border-radius: 12px;
         padding: 3px;
         display: flex;
+        max-width: 860px;
+        margin: 0 auto 26px;
     }
     .stTabs [role="tab"] {
-        flex: 1;
+        flex: 1 1 0;
+        white-space: nowrap;
         border-radius: 9px !important; padding: 9px 4px !important;
         font-weight: 500; font-size: 14px; letter-spacing: -0.014em;
         font-family: var(--kf-font);
