@@ -223,235 +223,311 @@ st.set_page_config(
 
 st.markdown("""
 <style>
-    /* 字体不引外部资源（国内连谷歌字体库会白屏等半天），用系统圆体栈 */
+    /* ============================================================
+       苹果风（对标 apple.com）
+       不引任何外部资源：字体走系统栈，图标走 emoji/SVG，
+       国内网络下不会白屏等字体。
+       所有类名与改动前完全一致，HTML 结构无需跟着改。
+       ============================================================ */
 
-    /* ---------- 全局底色：纯色粉（卡通像素风 · 无毛玻璃无渐变） ---------- */
+    :root {
+        /* 底色：浅灰页面 + 白色卡片，跟苹果官网的分区节奏一致 */
+        --kf-bg:        #f5f5f7;
+        --kf-surface:   #ffffff;
+        --kf-inset:     #fbfbfd;
+        --kf-ink:       #1d1d1f;
+        --kf-ink-2:     #6e6e73;
+        --kf-ink-3:     #86868b;
+        /* 发丝线：苹果不用粗描边，全靠 1px 低对比度细线分层 */
+        --kf-hair:      rgba(0, 0, 0, 0.10);
+        --kf-hair-soft: rgba(0, 0, 0, 0.06);
+        --kf-accent:    #0071e3;
+        --kf-accent-hi: #0077ed;
+        --kf-accent-dk: #0060c0;
+        --kf-ok:        #248a3d;
+        --kf-warn:      #8a5200;
+        --kf-bad:       #c1271d;
+        --kf-violet:    #6b3fa0;
+        /* 软投影：两层叠加，近处压边远处托底，替代原来的硬黑阴影 */
+        --kf-shadow-s:  0 1px 2px rgba(0,0,0,.04);
+        --kf-shadow-m:  0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.055);
+        --kf-shadow-l:  0 1px 2px rgba(0,0,0,.04), 0 14px 40px rgba(0,0,0,.085);
+        --kf-ring:      0 0 0 3.5px rgba(0,113,227,.18);
+        --kf-ease:      cubic-bezier(0.28, 0.11, 0.32, 1);
+        --kf-font:      -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue',
+                        'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+        --kf-font-d:    -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text',
+                        'Helvetica Neue', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+    }
+
+    /* 主屏(1470)下仍是 16px 不变；接外接大屏(2560)时按比例放大到 19px，
+       这样两个屏幕上的物理视觉尺寸一致，不会大屏上字变小。
+       密集列表/卡片里的字号是 px 写死的，不受这里影响。 */
+    html { font-size: clamp(16px, 1.05vw, 19px); }
+
+    /* ---------- 全局底色 ---------- */
     .stApp {
-        background: #f5a3b8;
+        background: var(--kf-bg);
         background-attachment: fixed;
     }
     footer { visibility: hidden; }
 
-    /* ---------- 弹窗遮罩：周围变暗的经典 popup 效果 ---------- */
-    /* Streamlit 默认遮罩是白色半透明（看着像变亮），改成深色半透明 */
+    /* ---------- 弹窗遮罩 ---------- */
     .stDialog {
-        background: rgba(28, 28, 30, 0.55) !important;
+        background: rgba(0, 0, 0, 0.40) !important;
+        -webkit-backdrop-filter: blur(3px);
+        backdrop-filter: blur(3px);
     }
 
+    /* ---------- 字体与标题阶梯 ----------
+       苹果大字的关键是「字重 600 + 字距收紧」，不是加粗到 800。
+       用 clamp 让标题在不同屏宽下视觉尺寸一致。
+
+       ⚠️ 必须带 !important：Streamlit 用 emotion 生成的哈希类名
+       （.st-emotion-cache-xxxx）选中 h1~h4，类选择器特异性 0,1,0
+       压过裸标签的 0,0,1。emotion 不会输出 !important，所以裸标签
+       加上 !important 就能稳赢，且不受哈希类名跨版本变化影响。
+       （改动前的旧 CSS 没加，标题其实一直是 Streamlit 默认的 Source Sans 28px。） */
     h1, h2, h3, h4 {
-        font-family: ui-rounded, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', -apple-system, sans-serif;
-        color: #1c1c1e; font-weight: 800; letter-spacing: -0.01em;
+        font-family: var(--kf-font-d) !important;
+        color: var(--kf-ink) !important;
+        font-weight: 600 !important;
     }
+    h1 { font-size: clamp(26px, 2.9vw, 34px) !important; line-height: 1.12 !important; letter-spacing: -0.024em !important; }
+    h2 { font-size: clamp(21px, 2.3vw, 27px) !important; line-height: 1.16 !important; letter-spacing: -0.022em !important; }
+    h3 { font-size: clamp(18px, 1.8vw, 21px) !important; line-height: 1.22 !important; letter-spacing: -0.018em !important; }
+    h4 { font-size: clamp(16px, 1.5vw, 18px) !important; line-height: 1.28 !important; letter-spacing: -0.016em !important; }
+
+    html, body { font-family: var(--kf-font); }
     p, span, div, label, td, th, a, li {
-        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'PingFang SC', sans-serif;
+        font-family: var(--kf-font);
     }
 
-    /* ---------- 顶部 hero：黑圆标 + 黄投影标题（卡通像素风） ---------- */
-    .app-hero { text-align: center; padding: 14px 0 6px; position: relative; }
+    /* ---------- 顶部 hero：去掉星星和黄投影，改成克制的大标题 ---------- */
+    .app-hero { text-align: center; padding: clamp(18px, 3vh, 38px) 0 10px; position: relative; }
     .app-hero .hero-logo {
-        width: 96px; height: 96px; margin: 0 auto 18px; border-radius: 50%;
-        background: #1c1c1e; color: #f5c542; display: flex; align-items: center; justify-content: center;
-        font-size: 40px; border: 5px solid #1c1c1e; box-shadow: 6px 6px 0 rgba(28,28,30,.3);
+        width: 58px; height: 58px; margin: 0 auto 18px; border-radius: 16px;
+        background: linear-gradient(150deg, #1d1d1f 0%, #48484d 100%);
+        color: #ffffff; display: flex; align-items: center; justify-content: center;
+        font-size: 25px; border: none;
+        box-shadow: 0 2px 6px rgba(0,0,0,.16), 0 10px 26px rgba(0,0,0,.13);
     }
     .app-hero .hero-title {
-        font-size: 44px; font-weight: 800; color: #1c1c1e; margin: 0 0 10px;
-        font-family: ui-rounded, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', -apple-system, sans-serif;
-        letter-spacing: 1px; text-shadow: 4px 4px 0 #f5c542;
+        font-size: clamp(34px, 4.6vw, 52px); font-weight: 600; color: var(--kf-ink);
+        margin: 0 0 12px;
+        font-family: var(--kf-font-d);
+        letter-spacing: -0.028em; line-height: 1.05;
+        text-shadow: none;
     }
-    .app-hero .hero-sub { font-size: 16px; color: #a05c74; font-weight: 700; margin: 0; }
-    /* 星星：紫+黄 · 随机闪烁 */
-    .app-hero .hero-star { position: absolute; font-size: 24px; animation: twinkle 2.6s ease-in-out infinite; }
-    .app-hero .hero-star-l { left: 20%; top: 20px; color: #8674d6; animation-delay: 0s; animation-duration: 2.2s; }
-    .app-hero .hero-star-r { right: 20%; top: 20px; color: #f5c542; animation-delay: .8s; animation-duration: 3.1s; }
-    .app-hero .hero-star-2 { left: 28%; top: 92px; color: #f5c542; font-size: 16px; animation-delay: 1.4s; animation-duration: 2.7s; }
-    .app-hero .hero-star-3 { right: 28%; top: 96px; color: #8674d6; font-size: 17px; animation-delay: .4s; animation-duration: 3.4s; }
-    .app-hero .hero-star-4 { left: 14%; top: 68px; color: #8674d6; font-size: 15px; animation-delay: 1.9s; animation-duration: 2.4s; }
-    .app-hero .hero-star-5 { right: 13%; top: 62px; color: #f5c542; font-size: 14px; animation-delay: 1.1s; animation-duration: 2.9s; }
-    @keyframes twinkle {
-        0%, 100% { opacity: .2; transform: scale(.75) rotate(-10deg); }
-        50% { opacity: 1; transform: scale(1.2) rotate(10deg); }
+    .app-hero .hero-sub {
+        font-size: clamp(14px, 1.25vw, 17px); color: var(--kf-ink-2);
+        font-weight: 400; margin: 0; letter-spacing: -0.008em; line-height: 1.45;
     }
 
-    /* ---------- 频道卡片：纯色 + 粗黑描边 + 硬阴影（卡通像素风） ---------- */
+    /* ---------- 频道卡片：白底 + 发丝线 + 软投影 ---------- */
     .channel-card {
-        background: #fffdf7;
-        border: 3px solid #1c1c1e; border-radius: 18px; padding: 24px 28px;
-        margin-bottom: 18px; box-shadow: 6px 6px 0 #1c1c1e;
+        background: var(--kf-surface);
+        border: 1px solid var(--kf-hair); border-radius: 18px; padding: 24px 28px;
+        margin-bottom: 16px; box-shadow: var(--kf-shadow-m);
+        transition: box-shadow .5s var(--kf-ease), transform .5s var(--kf-ease);
     }
-    .channel-card:hover { box-shadow: 6px 6px 0 #1c1c1e; }
+    .channel-card:hover { box-shadow: var(--kf-shadow-l); transform: translateY(-2px); }
 
-    .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
-    .card-name { font-size: 18px; font-weight: 800; color: #1c1c1e; letter-spacing: -0.01em; line-height: 1.35; }
+    .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
+    .card-name {
+        font-size: clamp(17px, 1.6vw, 20px); font-weight: 600; color: var(--kf-ink);
+        letter-spacing: -0.018em; line-height: 1.3;
+        font-family: var(--kf-font-d);
+    }
     .card-links { text-align: right; white-space: nowrap; }
-    .card-links a { font-size: 13px; font-weight: 800; text-decoration: none; }
-    .card-links .link-home { color: #8674d6; }
-    .card-links .link-about { color: #a05c74; }
+    .card-links a { font-size: 14px; font-weight: 400; text-decoration: none; letter-spacing: -0.01em; }
+    .card-links a:hover { text-decoration: underline; }
+    .card-links .link-home { color: var(--kf-accent); }
+    .card-links .link-about { color: var(--kf-ink-2); }
 
     .rank-circle {
         display: inline-flex; align-items: center; justify-content: center;
-        width: 32px; height: 32px; border-radius: 50%; font-size: 14px; font-weight: 800;
-        background: #f5c542; color: #1c1c1e; margin-right: 10px; flex-shrink: 0;
-        border: 3px solid #1c1c1e;
+        width: 30px; height: 30px; border-radius: 50%; font-size: 13px; font-weight: 600;
+        background: var(--kf-bg); color: var(--kf-ink-2); margin-right: 11px; flex-shrink: 0;
+        border: none; letter-spacing: 0;
+        font-variant-numeric: tabular-nums;
     }
 
+    /* ---------- 评分：蓝=高分 / 浅蓝=中 / 灰=低 ---------- */
     .score-badge {
-        display: inline-block; padding: 8px 16px; border-radius: 12px;
-        font-size: 16px; font-weight: 800; line-height: 1; border: 3px solid #1c1c1e;
+        display: inline-block; padding: 7px 15px; border-radius: 980px;
+        font-size: 16px; font-weight: 600; line-height: 1; border: none;
+        letter-spacing: -0.02em; font-variant-numeric: tabular-nums;
     }
-    .score-high { background: #8674d6; color: #fff; }
-    .score-mid { background: #f5c542; color: #1c1c1e; }
-    .score-low { background: #ffd9e3; color: #1c1c1e; }
+    .score-high { background: var(--kf-accent); color: #fff; }
+    .score-mid { background: rgba(0,113,227,.10); color: var(--kf-accent-dk); }
+    .score-low { background: rgba(0,0,0,.055); color: var(--kf-ink-2); }
 
-    .tag-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+    /* ---------- 标签：统一胶囊，用底色深浅区分权重，不再用粗描边 ---------- */
+    .tag-row { display: flex; gap: 7px; flex-wrap: wrap; margin-bottom: 16px; }
     .cat-tag {
-        display: inline-block; padding: 4px 13px; border-radius: 999px;
-        font-size: 12px; font-weight: 800; background: #8674d6; color: #fff;
-        border: 2px solid #1c1c1e;
+        display: inline-block; padding: 4px 12px; border-radius: 980px;
+        font-size: 12.5px; font-weight: 500; background: rgba(0,113,227,.10); color: var(--kf-accent-dk);
+        border: none; letter-spacing: -0.005em;
     }
     .commercial-badge {
-        display: inline-block; padding: 4px 13px; border-radius: 999px;
-        font-size: 12px; font-weight: 800; background: #f5c542; color: #1c1c1e;
-        border: 2px solid #1c1c1e;
+        display: inline-block; padding: 4px 12px; border-radius: 980px;
+        font-size: 12.5px; font-weight: 500; background: rgba(255,149,0,.15); color: var(--kf-warn);
+        border: none; letter-spacing: -0.005em;
     }
     .rel-badge {
-        display: inline-block; padding: 4px 13px; border-radius: 999px;
-        font-size: 12px; font-weight: 800; background: #fffdf7; color: #8674d6;
-        border: 2px solid #8674d6;
+        display: inline-block; padding: 4px 12px; border-radius: 980px;
+        font-size: 12.5px; font-weight: 500; background: var(--kf-surface); color: var(--kf-accent);
+        border: 1px solid rgba(0,113,227,.30); letter-spacing: -0.005em;
     }
+    /* AI 判定的标签用紫色调，跟人工确认的区分开 */
     .ai-tag {
-        display: inline-block; padding: 4px 11px; border-radius: 999px;
-        font-size: 12px; font-weight: 700; background: #fff0f4; color: #a05c74;
-        border: 2px dashed #d98ba3;
+        display: inline-block; padding: 4px 12px; border-radius: 980px;
+        font-size: 12.5px; font-weight: 500; background: rgba(107,63,160,.09); color: var(--kf-violet);
+        border: none; letter-spacing: -0.005em;
     }
 
-    .stat-grid { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+    /* ---------- 数据条：去掉四个彩色盒子，改成「小标签 + 数值 + 发丝竖线」 ----------
+       .stat-p1~p4 保留但统一成同一副样子，这样 HTML 不用改。 */
+    .stat-grid {
+        display: flex; gap: 0; flex-wrap: wrap; margin-bottom: 16px;
+        background: var(--kf-inset); border: 1px solid var(--kf-hair-soft);
+        border-radius: 13px; padding: 4px 0; overflow: hidden;
+    }
     .stat-pill {
-        flex: 1; min-width: 110px; border-radius: 12px; padding: 10px 14px;
-        font-size: 13px; font-weight: 700; color: #1c1c1e; border: 2px solid #1c1c1e;
+        flex: 1; min-width: 108px; border-radius: 0; padding: 10px 16px;
+        font-size: clamp(14px, 1.2vw, 16px); font-weight: 600; color: var(--kf-ink);
+        border: none; border-left: 1px solid var(--kf-hair-soft);
+        letter-spacing: -0.015em; font-variant-numeric: tabular-nums;
     }
-    .stat-pill .k { display: block; font-size: 11px; font-weight: 700; color: #a05c74; margin-top: 2px; }
-    .stat-p1 { background: #ffd9e3; }
-    .stat-p2 { background: #e6e0f5; }
-    .stat-p3 { background: #fdf0cd; }
-    .stat-p4 { background: #ffd9e3; }
+    .stat-pill:first-child { border-left: none; }
+    .stat-pill .k {
+        display: block; font-size: 11.5px; font-weight: 400; color: var(--kf-ink-3);
+        margin-top: 3px; letter-spacing: 0;
+    }
+    .stat-p1, .stat-p2, .stat-p3, .stat-p4 { background: transparent; }
 
-    .email-line { font-size: 13px; color: #1c1c1e; margin-bottom: 6px; }
+    .email-line { font-size: 14px; color: var(--kf-ink); margin-bottom: 7px; }
     .email-line .email-chip {
-        display: inline-block; font-weight: 800; background: #e6e0f5; color: #1c1c1e;
-        padding: 5px 14px; border-radius: 999px; border: 2px solid #1c1c1e;
+        display: inline-block; font-weight: 500; background: var(--kf-bg); color: var(--kf-ink);
+        padding: 5px 13px; border-radius: 980px; border: 1px solid var(--kf-hair);
+        font-size: 13px; letter-spacing: -0.01em;
     }
-    .titles-line { font-size: 12px; color: #a05c74; margin-top: 6px; line-height: 1.6; font-weight: 600; }
-    .score-detail-line { font-size: 11px; color: #a05c74; margin-top: 4px; }
+    .titles-line { font-size: 13px; color: var(--kf-ink-2); margin-top: 7px; line-height: 1.6; font-weight: 400; }
+    .score-detail-line { font-size: 12px; color: var(--kf-ink-3); margin-top: 5px; }
 
-    .thumb-row { display: flex; gap: 10px; margin-top: 12px; overflow-x: auto; }
+    .thumb-row { display: flex; gap: 10px; margin-top: 14px; overflow-x: auto; }
     .thumb-item { flex-shrink: 0; text-align: center; }
-    .thumb-item img { width: 130px; height: 73px; object-fit: cover; border-radius: 12px; border: 3px solid #1c1c1e; }
-    .thumb-item span { font-size: 10px; color: #a05c74; display: block; margin-top: 3px; font-weight: 600; }
+    .thumb-item img {
+        width: 132px; height: 74px; object-fit: cover; border-radius: 11px;
+        border: 1px solid var(--kf-hair-soft);
+    }
+    .thumb-item span { font-size: 11px; color: var(--kf-ink-3); display: block; margin-top: 5px; font-weight: 400; }
 
-    /* ---------- 状态标签（网红库）：纯色 + 黑描边 ---------- */
+    /* ---------- 状态标签：蓝(新)→琥珀(已联系)→绿(已引入)→红(已拒绝)→灰(已淘汰) ---------- */
     .status-tag {
-        display: inline-block; padding: 3px 12px; border-radius: 999px;
-        font-size: 12px; font-weight: 800; border: 2px solid #1c1c1e;
+        display: inline-block; padding: 3px 11px; border-radius: 980px;
+        font-size: 12px; font-weight: 500; border: none; letter-spacing: -0.005em;
     }
-    .status-new { background: #8674d6; color: #fff; }
-    .status-emailed { background: #f5c542; color: #1c1c1e; }
-    .status-onboard { background: #7fd8a4; color: #1c1c1e; }
-    .status-reject { background: #ffd9e3; color: #1c1c1e; }
-    .status-elim { background: #d8d8dc; color: #1c1c1e; }
+    .status-new { background: rgba(0,113,227,.10); color: var(--kf-accent-dk); }
+    .status-emailed { background: rgba(255,149,0,.15); color: var(--kf-warn); }
+    .status-onboard { background: rgba(52,199,89,.15); color: var(--kf-ok); }
+    .status-reject { background: rgba(255,59,48,.10); color: var(--kf-bad); }
+    .status-elim { background: rgba(0,0,0,.055); color: var(--kf-ink-2); }
     .status-date {
-        font-size: 10.5px; color: #a05c74; font-weight: 700;
-        margin-top: 4px; line-height: 1.2;
+        font-size: 11px; color: var(--kf-ink-3); font-weight: 400;
+        margin-top: 5px; line-height: 1.25; font-variant-numeric: tabular-nums;
     }
 
-    /* ---------- 网红库三列小卡片：把 Streamlit 容器变成卡片 ----------
-       原理：卡片容器内第一个元素是隐藏的 .kol-card-marker，
-       用 :has() 选中"直接子级含该标记"的容器（不会误伤外层列）。 */
+    /* ---------- 网红库三列小卡片 ----------
+       原理不变：卡片容器内第一个元素是隐藏的 .kol-card-marker，
+       用 :has() 选中"直接子级含该标记"的容器。 */
     .kol-card-marker { display: none; }
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-card-marker) {
-        background: #fffdf7;
-        border: 3px solid #1c1c1e; border-radius: 18px;
-        box-shadow: 6px 6px 0 #1c1c1e;
+        background: var(--kf-surface);
+        border: 1px solid var(--kf-hair); border-radius: 16px;
+        box-shadow: var(--kf-shadow-s);
         padding: 14px;
+        transition: box-shadow .5s var(--kf-ease);
     }
-    /* 卡片内部紧凑排版（卡片变窄，内容要小） */
-    .kol-name { font-size: 15px; font-weight: 800; color: #1c1c1e; line-height: 1.3; word-break: break-word; }
-    .kol-home { font-size: 12px; font-weight: 800; color: #8674d6; text-decoration: none; white-space: nowrap; }
+    [data-testid="stVerticalBlock"]:has(> .element-container .kol-card-marker):hover {
+        box-shadow: var(--kf-shadow-m);
+    }
+    /* 字号沿用改动前的紧凑值：三列窄卡片里放大就会挤，
+       而且列表行的 -8px 垂直补偿是按这些字号算出来的，动了会错位。 */
+    .kol-name { font-size: 14px; font-weight: 600; color: var(--kf-ink); line-height: 1.3; word-break: break-word; letter-spacing: -0.015em; }
+    .kol-home { font-size: 12px; font-weight: 400; color: var(--kf-accent); text-decoration: none; white-space: nowrap; }
+    .kol-home:hover { text-decoration: underline; }
     .kol-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-    .kol-stats { font-size: 12px; color: #1c1c1e; margin-top: 8px; font-weight: 700; }
-    .kol-sub { font-size: 11px; color: #a05c74; margin-top: 8px; font-weight: 600; }
+    .kol-stats { font-size: 11.5px; color: var(--kf-ink); margin-top: 8px; font-weight: 500; font-variant-numeric: tabular-nums; }
+    .kol-sub { font-size: 11px; color: var(--kf-ink-2); margin-top: 8px; font-weight: 400; }
     .kol-email { margin-top: 8px; font-size: 12px; }
     .kol-email .email-chip { font-size: 11px; padding: 3px 10px; }
-    .kol-notes { font-size: 11px; color: #a05c74; margin-top: 6px; font-weight: 600; word-break: break-word; }
-    .kol-divider { border: none; border-top: 2px solid #1c1c1e; opacity: .15; margin: 8px 0; }
+    .kol-notes { font-size: 11px; color: var(--kf-ink-2); margin-top: 6px; font-weight: 400; word-break: break-word; }
+    .kol-divider { border: none !important; border-top: 1px solid var(--kf-hair-soft) !important; opacity: 1 !important; margin: 8px 0; }
 
-    /* ---------- 卡片紧凑化：压缩内部垂直间距，让卡片变矮 ---------- */
-    /* 容器内元素间距收紧 */
+    /* ---------- 卡片紧凑化 ---------- */
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-card-marker) { gap: 8px; }
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-card-marker) > .element-container { margin: 0 !important; }
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-card-marker) [data-testid="stHorizontalBlock"] { margin: 0 !important; gap: 8px; }
-    /* 分隔线：Streamlit 会给 markdown 里的 hr 默认 32px 上下外边距（卡片里多出64px空白），
-       必须用卡片作用域 + !important 压回；设为 8px 与各行间距一致 */
+    /* Streamlit 给 markdown 里的 hr 默认 32px 上下外边距，必须用卡片作用域压回 */
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-card-marker) hr.kol-divider { margin: 8px 0 !important; }
-    /* 卡片内控件统一 40px：图标按钮设 34px 会被 Streamlit 的 min-height:40px 撑成椭圆，
-       所以宽高都锁定 40px 保证正圆；下拉框/备注框一并对齐 40px */
+    /* 卡片内控件统一高度：图标按钮必须宽高都锁定才是正圆 */
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-card-marker) [data-testid="stSelectbox"] [role="group"],
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-card-marker) div[data-baseweb="select"] > div { min-height: 40px !important; }
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-card-marker) .stTextInput input { height: 40px !important; }
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-card-marker) .stButton button[data-testid="stBaseButton-primary"] { width: 40px !important; height: 40px !important; min-height: 40px !important; }
 
-    /* ---------- 卡片模式改三列：整体再缩小一号（对应预览稿）----------
-       覆盖上方的 40px 控件为 32/34px，padding/字号同步收紧，紧凑但不挤 */
-    [data-testid="stVerticalBlock"]:has(> .element-container .kol-card-marker) { padding: 12px; }
+    /* ---------- 卡片模式三列：整体再收一号 ---------- */
+    [data-testid="stVerticalBlock"]:has(> .element-container .kol-card-marker) { padding: 13px; }
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-card-marker) [data-testid="stSelectbox"] [role="group"],
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-card-marker) div[data-baseweb="select"] > div { min-height: 34px !important; }
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-card-marker) .stTextInput input { height: 34px !important; }
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-card-marker) .stButton button[data-testid="stBaseButton-primary"] { width: 32px !important; height: 32px !important; min-height: 32px !important; font-size: 13px !important; }
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-card-marker) .stButton button:not([data-testid="stBaseButton-primary"]) { height: 34px !important; min-height: 34px !important; font-size: 12.5px !important; }
-    .kol-name { font-size: 14px; }
-    .kol-stats { font-size: 11.5px; }
 
-    /* ---------- 列表模式：一行一个博主（窄表格行 · 内容上下居中）----------
-       原理同卡片：行容器内第一个元素是隐藏的 .kol-row-marker */
+    /* ---------- 列表模式：一行一个博主 ---------- */
     .kol-row-marker { display: none; }
-    /* ---------- 关键词分组行：白胶囊=未选中 / 黑胶囊=选中（同顶部Tab语言） ---------- */
+    /* ---------- 关键词分组行：胶囊 segmented，白底=选中 / 透明=未选中 ---------- */
     .kwgroup-marker { display: none; }
     [data-testid="stVerticalBlock"]:has(> .element-container .kwgroup-marker) .stButton button[data-testid="stBaseButton-primary"] {
-        width: 100% !important; height: 44px !important; min-height: 44px !important;
-        border-radius: 999px !important; padding: 0 10px !important;
-        background: #1c1c1e !important; color: #fff !important;
+        width: 100% !important; height: 42px !important; min-height: 42px !important;
+        border-radius: 980px !important; padding: 0 12px !important;
+        background: var(--kf-ink) !important; color: #fff !important;
+        box-shadow: var(--kf-shadow-s) !important;
     }
     [data-testid="stVerticalBlock"]:has(> .element-container .kwgroup-marker) .stButton button:not([data-testid="stBaseButton-primary"]) {
-        background: #fff !important; color: #1c1c1e !important;
+        background: var(--kf-surface) !important; color: var(--kf-ink) !important;
     }
     [data-testid="stVerticalBlock"]:has(> .element-container .kwgroup-marker) .stButton button:not([data-testid="stBaseButton-primary"]):hover {
-        background: #ffd9e3 !important; color: #1c1c1e !important;
+        background: rgba(0,113,227,.08) !important; color: var(--kf-accent-dk) !important;
     }
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-row-marker) {
-        background: #fffdf7;
-        border: 2.5px solid #1c1c1e; border-radius: 12px;
-        box-shadow: 3px 3px 0 rgba(28,28,30,.55);
+        background: var(--kf-surface);
+        border: 1px solid var(--kf-hair); border-radius: 12px;
+        box-shadow: var(--kf-shadow-s);
         padding: 3px 14px;
         gap: 0 !important;
+        transition: box-shadow .4s var(--kf-ease);
     }
-    /* 容器内元素不留额外外边距、列间距收紧 */
+    [data-testid="stVerticalBlock"]:has(> .element-container .kol-row-marker):hover {
+        box-shadow: var(--kf-shadow-m);
+    }
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-row-marker) > .element-container { margin: 0 !important; }
-    /* 各列内容上下居中：列本身居中对齐 + 列内内容也居中 */
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-row-marker) [data-testid="stHorizontalBlock"] { margin: 0 !important; gap: 10px; align-items: center !important; }
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-row-marker) [data-testid="stHorizontalBlock"] [data-testid="stVerticalBlock"] { justify-content: center !important; }
-    /* 上下居中修复：Streamlit 把每个文字格子的高度锁成单行高（约24px），而"昵称+邮箱"是两行（约40px），
-       多出的内容向下溢出、显得文字整体偏下。这里只把"文字格子"(.stMarkdown)上移 8px 补偿，
-       让"昵称+邮箱"整体落在行的几何中心。
-       注意：千万不能把这个位移加在 stHorizontalBlock 上——操作按钮那一列里还嵌套了一个小横向区块，
-       会被移两次、导致按钮比文字高出一截；按钮和状态下拉本身位置是准的，不需要动。
-       若以后调字号导致偏移变化，只需微调这个 -8px。 */
+    /* 上下居中补偿：Streamlit 把文字格子锁成单行高，而"昵称+邮箱"是两行，
+       多出的内容向下溢出。这里只把 .stMarkdown 上移 8px 补偿。
+       千万不能加在 stHorizontalBlock 上——按钮列里还嵌套了一个小横向区块，会被移两次。
+       这个 -8px 是按下面 .row-name(13px)/.row-email(10.5px) 的字号算出来的，
+       改字号就要跟着微调。 */
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-row-marker) .stMarkdown { transform: translateY(-8px); }
-    /* 行内文字样式（字号收小、行距收紧，整行更窄） */
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-row-marker) .stMarkdown p { margin: 0 !important; line-height: 1.25; }
-    .row-name a { font-size: 13px; font-weight: 800; color: #1c1c1e; text-decoration: none; }
-    .row-name a:hover { color: #8674d6; }
-    .row-email { font-size: 10.5px; color: #6b5a9e; word-break: break-all; }
-    .row-num { font-size: 12px; color: #1c1c1e; font-weight: 700; }
-    .row-who { font-size: 11.5px; color: #a05c74; font-weight: 600; }
+    .row-name a { font-size: 13px; font-weight: 600; color: var(--kf-ink); text-decoration: none; letter-spacing: -0.015em; }
+    .row-name a:hover { color: var(--kf-accent); }
+    .row-email { font-size: 10.5px; color: var(--kf-ink-3); word-break: break-all; }
+    .row-num { font-size: 12px; color: var(--kf-ink); font-weight: 500; font-variant-numeric: tabular-nums; }
+    .row-who { font-size: 11.5px; color: var(--kf-ink-2); font-weight: 400; }
     .row-cat { font-size: 10px !important; padding: 2px 8px !important; }
     /* 行内控件缩小：下拉 28px、圆钮 24px、邮件按钮 24px */
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-row-marker) [data-testid="stSelectbox"] [role="group"],
@@ -459,114 +535,128 @@ st.markdown("""
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-row-marker) .stButton button[data-testid="stBaseButton-primary"] { width: 24px !important; height: 24px !important; min-height: 24px !important; font-size: 11px !important; padding: 0 !important; }
     [data-testid="stVerticalBlock"]:has(> .element-container .kol-row-marker) .stButton button:not([data-testid="stBaseButton-primary"]) { height: 24px !important; min-height: 24px !important; font-size: 11px !important; padding: 0 9px !important; }
 
-    /* ---------- 侧边栏：纯浅粉 + 粗黑右边框（无毛玻璃） ---------- */
+    /* ---------- 侧边栏：毛玻璃（苹果导航的同款配方） ---------- */
     section[data-testid="stSidebar"] {
-        background-color: #ffd9e3;
-        border-right: 4px solid #1c1c1e;
+        background-color: rgba(255, 255, 255, 0.72);
+        -webkit-backdrop-filter: saturate(180%) blur(20px);
+        backdrop-filter: saturate(180%) blur(20px);
+        border-right: 1px solid var(--kf-hair-soft);
     }
+    section[data-testid="stSidebar"] > div:first-child { background: transparent; }
 
-    /* ---------- 按钮：黑色胶囊 + 黑描边 + 硬阴影（卡通像素风）
-       注意：1.60 里 button 被 tooltip span 包了三层，不是 .stButton 直接子元素，
-       必须用后代选择器（空格），用 > 会完全匹配不到！ ---------- */
+    /* ---------- 按钮：苹果蓝胶囊，无描边无硬阴影
+       注意：1.60 里 button 被 tooltip span 包了三层，必须用后代选择器（空格），
+       用 > 会完全匹配不到！ ---------- */
     .stButton button, .stDownloadButton button {
-        border-radius: 999px !important; height: 44px; padding: 0 26px;
-        font-weight: 800; font-family: ui-rounded, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', -apple-system, sans-serif;
-        border: 3px solid #1c1c1e !important;
-        background: #1c1c1e !important;
+        border-radius: 980px !important; height: 42px; padding: 0 22px;
+        font-weight: 400; font-family: var(--kf-font);
+        font-size: 15px; letter-spacing: -0.014em;
+        border: none !important;
+        background: var(--kf-accent) !important;
         color: #fff !important;
-        box-shadow: 4px 4px 0 rgba(28,28,30,.35);
-        transition: all .12s;
+        box-shadow: none;
+        transition: background-color .3s var(--kf-ease), transform .3s var(--kf-ease),
+                    box-shadow .3s var(--kf-ease);
         display: inline-flex; align-items: center; justify-content: center;
     }
     .stButton button p, .stDownloadButton button p { margin: 0; color: inherit; }
     .stButton button:hover, .stDownloadButton button:hover {
-        background: #33333a !important; color: #fff !important;
-        box-shadow: 4px 4px 0 rgba(28,28,30,.35);
+        background: var(--kf-accent-hi) !important; color: #fff !important;
+        box-shadow: 0 4px 14px rgba(0,113,227,.26);
     }
     .stButton button:active, .stDownloadButton button:active {
-        transform: translate(3px,3px); box-shadow: none !important;
+        transform: scale(.97); box-shadow: none !important;
     }
-    /* ---------- 图标按钮（🔄/🗑/×）：白底圆形 + 黑描边 + 硬阴影 ---------- */
+    /* ---------- 图标按钮（🔄/🗑/×）：浅灰圆形，悬停变蓝 ---------- */
     .stButton button[data-testid="stBaseButton-primary"] {
-        width: 44px !important; height: 44px !important; padding: 0 !important;
+        width: 42px !important; height: 42px !important; padding: 0 !important;
         border-radius: 50% !important;
-        background: #fff !important;
-        color: #1c1c1e !important; border: 3px solid #1c1c1e !important;
-        box-shadow: 3px 3px 0 #1c1c1e;
+        background: rgba(0,0,0,.055) !important;
+        color: var(--kf-ink-2) !important; border: none !important;
+        box-shadow: none;
     }
     .stButton button[data-testid="stBaseButton-primary"]:hover {
-        background: #ffd9e3 !important; color: #1c1c1e !important;
-        box-shadow: 3px 3px 0 #1c1c1e;
+        background: rgba(0,113,227,.12) !important; color: var(--kf-accent-dk) !important;
+        box-shadow: none;
     }
     .stButton button[data-testid="stBaseButton-primary"]:active {
-        transform: translate(2px,2px); box-shadow: none !important;
+        transform: scale(.93); box-shadow: none !important;
     }
 
-    /* ---------- Tabs：4个均分胶囊 · 白底=未选中 · 黑底=选中 · 黑描边+硬阴影 ---------- */
+    /* ---------- Tabs：macOS/iOS 分段控件（灰槽 + 白色浮起选中项） ---------- */
     .stTabs [role="tablist"] {
-        gap: 12px; border-bottom: none;
-        background: transparent; padding: 0;
+        gap: 2px; border-bottom: none;
+        background: rgba(0,0,0,.055);
+        border-radius: 12px;
+        padding: 3px;
         display: flex;
     }
     .stTabs [role="tab"] {
         flex: 1;
-        border-radius: 999px !important; padding: 11px 0 !important;
-        font-weight: 800; font-family: ui-rounded, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', -apple-system, sans-serif;
-        background: #fff !important;
-        color: #1c1c1e !important; border: 3px solid #1c1c1e !important;
+        border-radius: 9px !important; padding: 9px 4px !important;
+        font-weight: 500; font-size: 14px; letter-spacing: -0.014em;
+        font-family: var(--kf-font);
+        background: transparent !important;
+        color: var(--kf-ink-2) !important; border: none !important;
         justify-content: center;
-        box-shadow: 4px 4px 0 #1c1c1e;
-        transition: all .12s;
+        box-shadow: none;
+        transition: background-color .35s var(--kf-ease), color .35s var(--kf-ease),
+                    box-shadow .35s var(--kf-ease);
     }
-    .stTabs [role="tab"]:hover { background: #ffd9e3 !important; color: #1c1c1e !important; }
+    .stTabs [role="tab"]:hover { background: rgba(0,0,0,.045) !important; color: var(--kf-ink) !important; }
     .stTabs [role="tab"][aria-selected="true"] {
-        background: #1c1c1e !important;
-        color: #ffffff !important;
-        box-shadow: 4px 4px 0 rgba(28,28,30,.35);
+        background: var(--kf-surface) !important;
+        color: var(--kf-ink) !important;
+        font-weight: 600;
+        box-shadow: 0 1px 2px rgba(0,0,0,.10), 0 1px 3px rgba(0,0,0,.06);
     }
     .stTabs [role="tab"] p { color: inherit; }
     /* 隐藏默认下划线指示器（1.60 新结构） */
     .stTabs .react-aria-SelectionIndicator { display: none !important; }
 
-    /* ---------- 指标卡：纯色 + 黑描边 + 硬阴影 ---------- */
+    /* ---------- 指标卡 ---------- */
     div[data-testid="stMetric"] {
-        background: #fffdf7;
-        border: 3px solid #1c1c1e; border-radius: 14px; padding: 16px 20px;
-        box-shadow: 4px 4px 0 #1c1c1e;
+        background: var(--kf-surface);
+        border: 1px solid var(--kf-hair); border-radius: 15px; padding: 17px 20px;
+        box-shadow: var(--kf-shadow-s);
     }
-    div[data-testid="stMetricLabel"] { color: #a05c74; font-weight: 700; }
+    div[data-testid="stMetricLabel"] { color: var(--kf-ink-3); font-weight: 400; font-size: 12.5px; letter-spacing: -0.005em; }
     div[data-testid="stMetricValue"] {
-        color: #1c1c1e; font-weight: 800;
-        font-family: ui-rounded, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', -apple-system, sans-serif;
+        color: var(--kf-ink); font-weight: 600;
+        font-size: clamp(24px, 2.5vw, 32px); letter-spacing: -0.024em;
+        font-family: var(--kf-font-d);
+        font-variant-numeric: tabular-nums;
     }
 
-    /* ---------- 输入框/数字框：白底 + 黑描边 + 硬阴影 ---------- */
+    /* ---------- 输入框/数字框：白底 + 发丝线，聚焦时蓝色光环 ---------- */
     .stTextInput input, .stNumberInput input {
-        border-radius: 12px !important; height: 44px;
-        border: 3px solid #1c1c1e !important; background: #fff !important;
-        box-shadow: 3px 3px 0 #1c1c1e; font-weight: 700;
+        border-radius: 10px !important; height: 42px;
+        border: 1px solid var(--kf-hair) !important; background: var(--kf-surface) !important;
+        box-shadow: none; font-weight: 400; font-size: 15px; letter-spacing: -0.012em;
+        color: var(--kf-ink);
+        transition: border-color .3s var(--kf-ease), box-shadow .3s var(--kf-ease);
     }
     .stTextArea textarea {
-        border-radius: 14px !important;
-        border: 3px solid #1c1c1e !important; background: #fff !important;
-        box-shadow: 3px 3px 0 #1c1c1e;
+        border-radius: 12px !important;
+        border: 1px solid var(--kf-hair) !important; background: var(--kf-surface) !important;
+        box-shadow: none; font-size: 15px; letter-spacing: -0.012em; color: var(--kf-ink);
+        transition: border-color .3s var(--kf-ease), box-shadow .3s var(--kf-ease);
     }
     .stTextInput input:focus, .stNumberInput input:focus, .stTextArea textarea:focus {
-        border-color: #8674d6 !important; box-shadow: 3px 3px 0 #8674d6;
+        border-color: var(--kf-accent) !important; box-shadow: var(--kf-ring);
     }
     /* 数字框：隐藏 −/+ 按钮（1.60 改名为 stNumberInputStepUp/Down） */
     [data-testid="stNumberInputStepUp"], [data-testid="stNumberInputStepDown"] {
         display: none !important;
     }
     .stNumberInput input { padding-right: 20px !important; }
-    /* ---------- 密码框（API Key）：眼睛图标和输入框在同一个 flex 容器里，
-       默认描边只画在 input 上，右侧眼睛图标那段没描边（胶囊断裂）。
-       解决：把描边挪到外层容器，眼睛图标也圈进同一个白底胶囊；
-       内层 input 去掉自己的描边，高度留给外层边框。 ---------- */
+    /* ---------- 密码框（API Key）：描边画在外层容器上，
+       这样右侧眼睛图标也圈进同一个胶囊，不会断裂。 ---------- */
     [data-testid="stTextInputRootElement"]:has(input[type="password"]) {
-        border: 3px solid #1c1c1e !important; border-radius: 12px !important;
-        background: #fff !important; box-shadow: 3px 3px 0 #1c1c1e;
-        height: 44px; align-items: center;
+        border: 1px solid var(--kf-hair) !important; border-radius: 10px !important;
+        background: var(--kf-surface) !important; box-shadow: none;
+        height: 42px; align-items: center;
+        transition: border-color .3s var(--kf-ease), box-shadow .3s var(--kf-ease);
     }
     [data-testid="stTextInputRootElement"]:has(input[type="password"]) input {
         border: none !important; box-shadow: none !important;
@@ -574,41 +664,63 @@ st.markdown("""
         height: 38px !important;
     }
     [data-testid="stTextInputRootElement"]:has(input[type="password"]):focus-within {
-        border-color: #8674d6 !important; box-shadow: 3px 3px 0 #8674d6;
+        border-color: var(--kf-accent) !important; box-shadow: var(--kf-ring);
     }
-    /* ---------- 下拉框/多选框：白底 + 黑描边 + 硬阴影（1.60 React Aria 结构） ---------- */
+    /* ---------- 下拉框/多选框（1.60 React Aria 结构） ---------- */
     [data-testid="stSelectbox"] [role="group"],
     [data-testid="stMultiSelect"] [role="group"],
     div[data-baseweb="select"] > div {
-        border-radius: 12px !important; min-height: 44px;
-        border: 3px solid #1c1c1e !important; background: #fff !important;
-        box-shadow: 3px 3px 0 #1c1c1e; font-weight: 700;
+        border-radius: 10px !important; min-height: 42px;
+        border: 1px solid var(--kf-hair) !important; background: var(--kf-surface) !important;
+        box-shadow: none; font-weight: 400; font-size: 15px; letter-spacing: -0.012em;
+        color: var(--kf-ink);
+        transition: border-color .3s var(--kf-ease), box-shadow .3s var(--kf-ease);
     }
-    div[data-baseweb="popover"] > ul { border-radius: 14px; border: 3px solid #1c1c1e; }
+    div[data-baseweb="popover"] > ul {
+        border-radius: 13px; border: 1px solid var(--kf-hair);
+        box-shadow: 0 12px 40px rgba(0,0,0,.15);
+    }
 
-    /* ---------- 滑杆：颜色由 .streamlit/config.toml 的 primaryColor 统一控制（雾灰紫），
+    /* ---------- 滑杆：颜色由 .streamlit/config.toml 的 primaryColor 统一控制，
        旧的 data-baseweb="slider" 选择器在 1.60 已失效，无需再写 ---------- */
 
-    /* ---------- 提示条 / 展开器 / 代码块：黑描边 + 硬阴影 ---------- */
+    /* ---------- 提示条 / 展开器 / 代码块 ---------- */
     div[data-testid="stAlert"], .stAlert {
-        border-radius: 14px !important; border: 3px solid #1c1c1e !important;
-        box-shadow: 4px 4px 0 rgba(28,28,30,.25);
+        border-radius: 14px !important; border: 1px solid var(--kf-hair-soft) !important;
+        box-shadow: var(--kf-shadow-s);
     }
     /* 1.60: stExpander 的 testid 从 <details> 挪到外层 <div>，选择器不限定标签 */
     [data-testid="stExpander"] {
-        border-radius: 14px !important; border: 3px solid #1c1c1e !important;
-        background: #fffdf7 !important; box-shadow: 4px 4px 0 rgba(28,28,30,.25);
+        border-radius: 14px !important; border: 1px solid var(--kf-hair) !important;
+        background: var(--kf-surface) !important; box-shadow: var(--kf-shadow-s);
     }
-    /* 展开器里的删除小圆按钮（词库×）：缩到30px */
+    /* 展开器里的删除小圆按钮（词库×）：缩到 30px */
     [data-testid="stExpander"] .stButton button[data-testid="stBaseButton-primary"] {
         width: 30px !important; height: 30px !important; font-size: 13px;
     }
     pre {
-        border-radius: 12px !important; border: 3px solid #1c1c1e !important;
-        background: #ffd9e3 !important;
+        border-radius: 12px !important; border: 1px solid var(--kf-hair) !important;
+        background: var(--kf-bg) !important;
     }
 
-    hr { border-color: #1c1c1e; border-width: 2px; }
+    /* 裸 hr 也输了给 emotion 类，同样要 !important。
+       .kol-divider 跟着加 !important：两条都带 !important 时按特异性决胜，
+       .kol-divider(0,1,0) > hr(0,0,1)，所以卡片内的分隔线仍是更浅的 hair-soft。 */
+    hr { border-color: var(--kf-hair) !important; border-width: 1px !important; }
+
+    /* ---------- 数据表格：发丝线分隔，去掉粗框 ---------- */
+    [data-testid="stDataFrame"] { border-radius: 13px; overflow: hidden; border: 1px solid var(--kf-hair); }
+
+    /* ---------- 关掉系统级的减少动态效果时，过渡也一起关 ---------- */
+    @media (prefers-reduced-motion: reduce) {
+        .channel-card, .stButton button, .stDownloadButton button,
+        [data-testid="stVerticalBlock"]:has(> .element-container .kol-card-marker),
+        [data-testid="stVerticalBlock"]:has(> .element-container .kol-row-marker),
+        .stTabs [role="tab"] {
+            transition: none !important;
+        }
+        .channel-card:hover { transform: none; }
+    }
 </style>
 """, unsafe_allow_html=True)
 
@@ -1484,19 +1596,23 @@ def _one_click_copy(items: list, height: int = 46):
     )
     components.html(f"""
 <style>
-  .kb{{font:13px -apple-system,'PingFang SC',sans-serif;padding:6px 12px;margin:0 8px 0 0;
-      border-radius:6px;border:1px solid #cbd2d9;background:#fff;cursor:pointer}}
-  .kb:hover{{background:#f2f4f7}}
-  .kb-p{{background:#ff4700;border-color:#ff4700;color:#fff;font-weight:600}}
-  .kb-p:hover{{background:#e63f00}}
-  #tip{{font:12px -apple-system,'PingFang SC',sans-serif;color:#1a7f37;vertical-align:middle}}
+  .kb{{font:13px -apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang SC',sans-serif;
+      padding:6px 14px;margin:0 8px 0 0;letter-spacing:-0.01em;
+      border-radius:980px;border:1px solid rgba(0,0,0,.10);background:#fff;
+      color:#1d1d1f;cursor:pointer;
+      transition:background-color .3s cubic-bezier(.28,.11,.32,1),color .3s}}
+  .kb:hover{{background:rgba(0,0,0,.045)}}
+  .kb-p{{background:#0071e3;border-color:#0071e3;color:#fff;font-weight:500}}
+  .kb-p:hover{{background:#0077ed}}
+  #tip{{font:12px -apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang SC',sans-serif;
+       color:#248a3d;vertical-align:middle}}
 </style>
 {btns}<span id="tip"></span>
 <script>
 const DATA = {payload};
 function say(msg, ok) {{
   const t = document.getElementById('tip');
-  t.style.color = ok ? '#1a7f37' : '#b42318';
+  t.style.color = ok ? '#248a3d' : '#c1271d';
   t.innerText = (ok ? '✅ ' : '⚠️ ') + msg;
 }}
 async function go(key, el) {{
@@ -2322,12 +2438,6 @@ KW_LIB = get_full_keyword_library()
 
 st.markdown("""
 <div class="app-hero">
-    <span class="hero-star hero-star-l">✦</span>
-    <span class="hero-star hero-star-r">✦</span>
-    <span class="hero-star hero-star-2">✦</span>
-    <span class="hero-star hero-star-3">✦</span>
-    <span class="hero-star hero-star-4">✦</span>
-    <span class="hero-star hero-star-5">✦</span>
     <div class="hero-logo">✦</div>
     <div class="hero-title">KOL Finder</div>
     <div class="hero-sub">韩国 YouTube & Naver 网红挖掘 · 自动验证活跃 · 智能评分 · 公共库去重</div>
