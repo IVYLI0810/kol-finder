@@ -123,7 +123,7 @@
   .editbtn:hover { color:var(--peri-ink); border-color:var(--peri); }
   body:not(.logged) .editbtn { display:none; }
 
-  .acct { position:fixed; top:16px; right:20px; display:flex; gap:8px; align-items:center; z-index:40; }
+  .acct { display:flex; gap:8px; align-items:center; }
   .whoami { font-size:12px; color:var(--ink-2); max-width:190px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .mini {
     height:32px; padding:0 15px; border-radius:980px; border:1px solid var(--hair);
@@ -259,11 +259,56 @@
   .hrow .mini { height:28px; padding:0 12px; font-size:12px; }
   .hrow .mini.danger { color:#b3453c; border-color:rgba(179,69,60,.35); }
   .hok { margin-top:18px; font-size:13px; color:var(--ink-2); text-align:center; padding:26px 0; }
+
+  /* ---------- 左右分栏布局 ---------- */
+  .rail {
+    position:fixed; left:16px; top:16px; bottom:16px; width:64px; z-index:40;
+    display:flex; flex-direction:column; align-items:center; gap:8px; padding:12px 0;
+    background:var(--glass); border:1px solid var(--glass-hi); border-radius:22px;
+    backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px); box-shadow:var(--shadow-s);
+  }
+  .rail-logo {
+    width:38px; height:38px; border-radius:12px; margin-bottom:8px;
+    background:linear-gradient(150deg,#303033,#6f6b78); color:#fff;
+    display:flex; align-items:center; justify-content:center; font-size:16px;
+  }
+  .railbtn {
+    width:44px; height:44px; border-radius:14px; border:none; background:transparent;
+    color:var(--ink-2); display:flex; align-items:center; justify-content:center; cursor:pointer;
+    transition:background-color .25s var(--ease), color .25s var(--ease);
+  }
+  .railbtn:hover { background:rgba(255,255,255,.75); color:var(--ink); }
+  .railbtn.on { background:var(--ink); color:#fff; }
+  .railbtn svg { width:20px; height:20px; }
+  .rail-gap { flex:1; }
+  .main { margin-left:96px; max-width:1240px; padding:clamp(20px,3vh,40px) clamp(16px,3vw,40px) 60px 8px; }
+  .top { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin-bottom:10px; }
+  .crumb { font-size:11px; letter-spacing:.14em; color:var(--ink-3); margin-bottom:8px; }
+  .top h1 { font-size:clamp(24px,2.6vw,32px); margin:0 0 4px; }
+  .view { display:none; }
+  .view.on { display:block; animation:rowin .32s var(--ease) both; }
+  .ph {
+    background:var(--glass); border:1px solid var(--glass-hi); border-radius:20px;
+    backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
+    padding:70px 30px; text-align:center; box-shadow:var(--shadow-s);
+  }
+  .ph b { display:block; font-size:17px; margin-bottom:8px; }
+  .ph span { font-size:13px; color:var(--ink-2); }
+  .setcard {
+    background:var(--glass); border:1px solid var(--glass-hi); border-radius:20px;
+    backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
+    padding:22px 24px; max-width:560px; box-shadow:var(--shadow-s);
+  }
+  .mn-sum { font-size:12px; color:var(--ink-3); margin:2px 0 10px; }
   .pend summary:hover { color:var(--peri-ink); }
   .mailacts { display:flex; gap:8px; flex-wrap:wrap; margin-top:4px; }
   .composelink { display:inline-block; margin-top:12px; font-size:13px; color:var(--peri-ink); }
 
   @media (max-width:860px) {
+    .rail { left:8px; right:8px; top:8px; bottom:auto; width:auto; flex-direction:row; padding:8px 10px; gap:6px; }
+    .rail-logo { margin:0 6px 0 0; }
+    .main { margin-left:0; padding-top:84px; }
+    .top { flex-direction:column; align-items:flex-start; gap:10px; }
     .row { grid-template-columns:minmax(140px,2fr) 84px 56px minmax(80px,1fr); }
     .cats, .who { display:none; }
     .row.head span:nth-child(2), .row.head span:nth-child(6) { display:none; }
@@ -273,15 +318,28 @@
 </style>
 </head>
 <body>
-<div class="acct" id="acct"></div>
+<nav class="rail">
+  <div class="rail-logo">✦</div>
+  <button class="railbtn on" data-view="lib" title="网红库"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 10h16M10 10v10"/></svg></button>
+  <button class="railbtn" data-view="yt" title="YouTube 挖掘"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M10.5 9.3l5 2.7-5 2.7z"/></svg></button>
+  <button class="railbtn" data-view="ins" title="INS 挖掘"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="12" rx="3"/><circle cx="12" cy="13" r="3.2"/><path d="M9.2 7l1.2-2h3.2l1.2 2"/></svg></button>
+  <button class="railbtn" data-view="tt" title="TikTok 挖掘"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 17.5V6.5l8-2v10"/><circle cx="7.3" cy="17.5" r="2.3"/><circle cx="15.3" cy="14.5" r="2.3"/></svg></button>
+  <div class="rail-gap"></div>
+  <button class="railbtn" data-view="mset" title="挖掘设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8.5h14M5 15.5h14"/><circle cx="9.5" cy="8.5" r="2"/><circle cx="14.5" cy="15.5" r="2"/></svg></button>
+  <button class="railbtn" data-view="me" title="个人信息设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="3.4"/><path d="M5.5 19c1.2-3 3.6-4.5 6.5-4.5s5.3 1.5 6.5 4.5"/></svg></button>
+</nav>
 
-<div class="wrap">
-  <header>
-    <div class="logo">✦</div>
-    <h1>网红库</h1>
-    <p class="sub">韩国 YouTube · Naver 达人｜实时读取，只读镜像</p>
+<div class="main">
+  <header class="top">
+    <div>
+      <div class="crumb" id="crumb">KOL 网红库 / 网红库</div>
+      <h1 id="greet">你好。</h1>
+      <p class="sub" id="gsub">韩国 YouTube 达人｜实时读取，只读镜像</p>
+    </div>
+    <div class="acct" id="acct"></div>
   </header>
 
+  <section class="view on" id="view-lib">
   <div class="stats" id="stats"></div>
 
   <div class="bar">
@@ -300,6 +358,52 @@
   </div>
 
   <footer>数据源：Supabase · 未登录只读 · 登录后可改状态 / 补邮箱垂类 / 挖掘新达人，改动记操作人</footer>
+  </section>
+
+  <section class="view" id="view-yt">
+    <div class="setcard" style="max-width:760px">
+      <div class="fld"><label>关键词 <span class="tip" data-tip="韩语词，例：운동화 / 자취방 / 미니백；不知道搜什么就点下面垂类挑现成的">!</span></label><input id="mn-kw" placeholder="例：운동화 / 자취방 / 미니백" autocomplete="off"></div>
+      <div class="fld" id="mn-cats"><label>垂类预设词</label><div class="chips" id="mn-catchips"></div><div class="chips" id="mn-kwchips" style="margin-top:6px"></div></div>
+      <p class="mn-sum" id="mn-sum"></p>
+      <div class="err" id="mn-err"></div>
+      <div class="acts">
+        <button class="mini" id="mn-stop" style="display:none">停止</button>
+        <button class="mini solid" id="mn-run">开始挖掘</button>
+      </div>
+    </div>
+    <div class="mlog" id="mn-log"></div>
+    <div class="mres" id="mn-res"></div>
+  </section>
+
+  <section class="view" id="view-ins">
+    <div class="ph"><b>INS 挖掘</b><span>规划中：管道后续移植，先用 YouTube 挖掘。</span></div>
+  </section>
+
+  <section class="view" id="view-tt">
+    <div class="ph"><b>TikTok 挖掘</b><span>规划中：管道后续移植，先用 YouTube 挖掘。</span></div>
+  </section>
+
+  <section class="view" id="view-mset">
+    <div class="setcard">
+      <div class="mrow2">
+        <div class="fld"><label>订阅下限</label><input id="mn-min" type="number" value="3000"></div>
+        <div class="fld"><label>订阅上限</label><input id="mn-max" type="number" value="50000"></div>
+        <div class="fld"><label>搜索页数 <span class="tip" data-tip="每页 100 units；翻的是同一个关键词的第 2、3 页，结果不重样。想挖更多就调大">!</span></label><input id="mn-pages" type="number" value="2" min="1" max="4"></div>
+        <div class="fld"><label>同族变体数 <span class="tip" data-tip="0=只搜关键词本身。每个变体多花 100 units，且各变体结果重复多，默认不建议开">!</span></label><input id="mn-var" type="number" value="0" min="0" max="10"></div>
+      </div>
+      <p class="hint" id="mn-cost" style="margin:2px 0 0"></p>
+    </div>
+  </section>
+
+  <section class="view" id="view-me">
+    <div class="setcard">
+      <div class="fld"><label>YouTube API Key</label><input id="st-key" type="password" placeholder="AIza…" autocomplete="off"></div>
+      <div class="fld"><label>邮件署名</label><input id="st-sender" placeholder="如：알리익스프레스 艾薇"></div>
+      <div class="fld"><label>카카오톡 ID</label><input id="st-kkt" placeholder="如：aliexpress_kr"></div>
+      <p class="hint" style="margin:2px 0 12px">只存在你这台电脑的浏览器里，不上传任何服务器；换电脑要重填一次</p>
+      <div class="acts"><button class="mini solid" id="st-ok">保存</button></div>
+    </div>
+  </section>
 </div>
 
 <div class="mask" id="loginmask">
@@ -326,19 +430,6 @@
     <div class="acts">
       <button class="mini" id="ed-cancel">取消</button>
       <button class="mini solid" id="ed-ok">保存</button>
-    </div>
-  </div>
-</div>
-
-<div class="mask" id="setmask">
-  <div class="modal">
-    <h2>个人设置 <span class="tip" data-tip="只存在你这台电脑的浏览器里，不上传任何服务器；换电脑要重填一次">!</span></h2>
-    <div class="fld"><label>YouTube API Key</label><input id="st-key" type="password" placeholder="AIza…" autocomplete="off"></div>
-    <div class="fld"><label>邮件署名</label><input id="st-sender" placeholder="如：알리익스프레스 艾薇"></div>
-    <div class="fld"><label>카카오톡 ID</label><input id="st-kkt" placeholder="如：aliexpress_kr"></div>
-    <div class="acts">
-      <button class="mini" id="st-close">关闭</button>
-      <button class="mini solid" id="st-ok">保存</button>
     </div>
   </div>
 </div>
@@ -371,29 +462,6 @@
     <div class="acts">
       <button class="mini" id="ml-close">关闭</button>
     </div>
-  </div>
-</div>
-
-<div class="mask" id="minemask">
-  <div class="modal wide">
-    <h2>挖掘新达人 <span class="tip" data-tip="在你自己的浏览器里直连 YouTube 挖掘；API Key 在右上角「设置」里填一次即可">!</span></h2>
-    <div class="fld"><label>关键词 <span class="tip" data-tip="韩语词，例：운동화 / 자취방 / 미니백；不知道搜什么就点下面垂类挑现成的">!</span></label><input id="mn-kw" placeholder="例：운동화 / 자취방 / 미니백" autocomplete="off"></div>
-    <div class="fld" id="mn-cats"><label>垂类预设词</label><div class="chips" id="mn-catchips"></div><div class="chips" id="mn-kwchips" style="margin-top:6px"></div></div>
-    <div class="mrow2">
-      <div class="fld"><label>订阅下限</label><input id="mn-min" type="number" value="3000"></div>
-      <div class="fld"><label>订阅上限</label><input id="mn-max" type="number" value="50000"></div>
-      <div class="fld"><label>搜索页数 <span class="tip" data-tip="每页 100 units；翻的是同一个关键词的第 2、3 页，结果不重样。想挖更多就调大">!</span></label><input id="mn-pages" type="number" value="2" min="1" max="4"></div>
-      <div class="fld"><label>同族变体数 <span class="tip" data-tip="0=只搜上面那个词。每个变体多花 100 units，且各变体结果重复多，默认不建议开">!</span></label><input id="mn-var" type="number" value="0" min="0" max="10"></div>
-    </div>
-    <p class="hint" id="mn-cost" style="margin:2px 0 0"></p>
-    <div class="err" id="mn-err"></div>
-    <div class="acts">
-      <button class="mini" id="mn-close">关闭</button>
-      <button class="mini" id="mn-stop" style="display:none">停止</button>
-      <button class="mini solid" id="mn-run">开始挖掘</button>
-    </div>
-    <div class="mlog" id="mn-log"></div>
-    <div class="mres" id="mn-res"></div>
   </div>
 </div>
 
@@ -450,8 +518,7 @@
     document.body.classList.toggle("logged", !!AUTH);
     var el = $("acct");
     if (AUTH) {
-      el.innerHTML = '<span class="whoami" title="' + esc(AUTH.email) + '">' + esc(nickOf(AUTH.email)) + '</span><button class="mini" id="minebtn">挖掘</button><button class="mini" id="setbtn">设置</button><button class="mini" id="logout">退出</button>';
-      $("minebtn").onclick = openMine;
+      el.innerHTML = '<span class="whoami" title="' + esc(AUTH.email) + '">' + esc(nickOf(AUTH.email)) + '</span><button class="mini" id="logout">退出</button>';
       $("logout").onclick = function () {
         AUTH = null;
         localStorage.removeItem("kf_auth");
@@ -459,7 +526,7 @@
         toast("已退出，回到只读");
       };
     } else {
-      el.innerHTML = '<button class="mini" id="setbtn">设置</button><button class="mini solid" id="login">登录</button>';
+      el.innerHTML = '<button class="mini solid" id="login">登录</button>';
       $("login").onclick = function () {
         $("li-err").textContent = "";
         $("li-pw").value = "";
@@ -467,7 +534,7 @@
         setTimeout(function () { $("li-mail").focus(); }, 60);
       };
     }
-    $("setbtn").onclick = openSet;
+    renderGreet();
   }
   function doLogin() {
     var mail = $("li-mail").value.trim(), pw = $("li-pw").value;
@@ -1575,6 +1642,9 @@
     try { st = JSON.parse(lsGet("kf_quota_day") || "null"); } catch (e) { st = null; }
     var used = (st && st.date === nowStr().slice(0, 10)) ? st.used : 0;
     $("mn-cost").textContent = "本次搜索预计约 " + est + " units · 今日已用 " + used + " / " + DAILY_LIMIT;
+    var c = mineCfg();
+    $("mn-sum").textContent = "当前设置：订阅 " + c.min_subs.toLocaleString() + "–" + c.max_subs.toLocaleString() +
+      " · " + (c.channel_results / 50) + " 页 · " + c.variant_count + " 变体 · 预计约 " + est + " units/轮";
   }
   function renderCatChips() {
     $("mn-catchips").innerHTML = Object.keys(CATEGORY_KEYWORDS).map(function (c) {
@@ -1585,29 +1655,49 @@
       return '<button class="chip" data-k="' + esc(k) + '">' + esc(k) + "</button>";
     }).join("");
   }
-  function openSet() {
-    $("st-key").value = lsGet("kf_yt_key") || "";
-    $("st-sender").value = lsGet("kf_bd_sender") || "";
-    $("st-kkt").value = lsGet("kf_bd_kkt") || "";
-    $("setmask").classList.add("on");
+  var VIEWS = {
+    lib: ["网红库", "库内达人、筛选与导出，一屏看完。"],
+    yt: ["YouTube 挖掘", "关键词召回 + 四维评分，结果直接入库。"],
+    ins: ["INS 挖掘", "规划中，敬请期待。"],
+    tt: ["TikTok 挖掘", "规划中，敬请期待。"],
+    mset: ["挖掘设置", "页数 / 变体 / 订阅区间，改完即生效。"],
+    me: ["个人信息设置", "API Key、邮件署名、카카오톡 ID，只存这台电脑。"]
+  };
+  function switchView(v) {
+    ["lib", "yt", "ins", "tt", "mset", "me"].forEach(function (k) {
+      $("view-" + k).classList.toggle("on", k === v);
+    });
+    document.querySelectorAll(".railbtn").forEach(function (b) {
+      b.classList.toggle("on", b.dataset.view === v);
+    });
+    $("crumb").textContent = "KOL 网红库 / " + VIEWS[v][0];
+    $("gsub").textContent = VIEWS[v][1];
+    if (v === "yt") { renderCatChips(); updateMineCost(); }
+    if (v === "mset") updateMineCost();
+    if (v === "me") {
+      $("st-key").value = lsGet("kf_yt_key") || "";
+      $("st-sender").value = lsGet("kf_bd_sender") || "";
+      $("st-kkt").value = lsGet("kf_bd_kkt") || "";
+    }
   }
+  document.querySelector(".rail").onclick = function (ev) {
+    var b = ev.target.closest(".railbtn");
+    if (b) switchView(b.dataset.view);
+  };
+  function renderGreet() {
+    var h = new Date().getHours();
+    var s = h < 6 ? "夜深了" : h < 12 ? "早上好" : h < 14 ? "中午好" : h < 18 ? "下午好" : "晚上好";
+    var n = AUTH ? nickOf(AUTH.email) : "";
+    $("greet").textContent = s + (n ? "，" + n : "") + "。";
+  }
+  function openSet() { switchView("me"); }
   $("st-ok").onclick = function () {
     lsSet("kf_yt_key", $("st-key").value.trim());
     lsSet("kf_bd_sender", $("st-sender").value.trim());
     lsSet("kf_bd_kkt", $("st-kkt").value.trim());
-    $("setmask").classList.remove("on");
     toast("已保存到这台电脑");
   };
-  $("st-close").onclick = function () { $("setmask").classList.remove("on"); };
-  $("setmask").onclick = function () { $("setmask").classList.remove("on"); };
-  $("setmask").querySelector(".modal").onclick = function (ev) { ev.stopPropagation(); };
-  function openMine() {
-    if (!AUTH) { toast("先登录再挖掘"); return; }
-    $("mn-err").textContent = "";
-    renderCatChips();
-    updateMineCost();
-    $("minemask").classList.add("on");
-  }
+  function openMine() { switchView("yt"); }
   function say(m) {
     var el = $("mn-log"), t = new Date();
     el.innerHTML += "<div>" + pad2(t.getHours()) + ":" + pad2(t.getMinutes()) + ":" + pad2(t.getSeconds()) + " " + esc(m) + "</div>";
@@ -2034,6 +2124,7 @@ s + " 드림";
 
   async function runMine() {
     if (MN.running) return;
+    if (!AUTH) { toast("先登录再挖掘"); return; }
     var key = (lsGet("kf_yt_key") || "").trim(), kw = $("mn-kw").value.trim();
     $("mn-err").textContent = "";
     if (!key) {
@@ -2067,7 +2158,6 @@ s + " 드림";
 
   $("mn-run").onclick = runMine;
   $("mn-stop").onclick = function () { MN.S.stop = true; say("收到，跑完手头这一步就停…"); };
-  $("mn-close").onclick = function () { if (MN.running) MN.S.stop = true; $("minemask").classList.remove("on"); };
   $("mn-kw").addEventListener("input", updateMineCost);
   ["mn-min", "mn-max", "mn-var", "mn-pages"].forEach(function (id) { $(id).addEventListener("input", updateMineCost); });
   $("mn-catchips").onclick = function (ev) {
@@ -2113,12 +2203,13 @@ s + " 드림";
   $("ed-ok").onclick = function () { saveEdit(false, false); };
   $("ed-cancel").onclick = function () { $("editmask").classList.remove("on"); };
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape") { $("loginmask").classList.remove("on"); $("editmask").classList.remove("on"); $("mailmask").classList.remove("on"); $("setmask").classList.remove("on"); $("healthmask").classList.remove("on"); if (MN.running) MN.S.stop = true; $("minemask").classList.remove("on"); }
+    if (e.key === "Escape") { $("loginmask").classList.remove("on"); $("editmask").classList.remove("on"); $("mailmask").classList.remove("on"); $("healthmask").classList.remove("on"); if (MN.running) MN.S.stop = true; }
   });
   document.getElementById("q").addEventListener("input", apply);
   document.getElementById("prev").onclick = function () { page--; paint(); };
   document.getElementById("next").onclick = function () { page++; paint(); };
   renderAcct();
+  switchView("lib");
   loadNicks().then(function () {
     renderAcct();
     if (view.length) paint();
