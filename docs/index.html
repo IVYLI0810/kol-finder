@@ -248,6 +248,17 @@
   .dim { opacity:.6; }
   .pend { margin-top:16px; border-top:1px solid var(--hair-soft); padding-top:6px; }
   .pend summary { cursor:pointer; font-size:12.5px; color:var(--ink-2); padding:8px 4px; }
+
+  /* ---------- 洗库体检 ---------- */
+  .hsec { margin-top:14px; }
+  .hsec > b { display:block; font-size:13px; color:var(--ink); margin-bottom:8px; }
+  .hrow { display:flex; align-items:center; gap:10px; padding:9px 4px; border-top:1px solid var(--hair-soft); flex-wrap:wrap; }
+  .hrow a { font-size:13.5px; font-weight:600; color:var(--ink); text-decoration:none; }
+  .hrow a:hover { color:var(--peri-ink); }
+  .hrow .hwhy { flex:1; min-width:140px; font-size:11.5px; color:var(--ink-3); }
+  .hrow .mini { height:28px; padding:0 12px; font-size:12px; }
+  .hrow .mini.danger { color:#b3453c; border-color:rgba(179,69,60,.35); }
+  .hok { margin-top:18px; font-size:13px; color:var(--ink-2); text-align:center; padding:26px 0; }
   .pend summary:hover { color:var(--peri-ink); }
   .mailacts { display:flex; gap:8px; flex-wrap:wrap; margin-top:4px; }
   .composelink { display:inline-block; margin-top:12px; font-size:13px; color:var(--peri-ink); }
@@ -276,6 +287,7 @@
   <div class="bar">
     <input id="q" type="search" placeholder="搜名字 / 邮箱 / 垂类 / 挖掘人，空格分隔多个词" autocomplete="off">
     <div class="chips" id="chips"></div>
+    <button class="chip" id="hc-btn">体检</button>
     <button class="chip" id="q-export">导出 CSV</button>
   </div>
 
@@ -327,6 +339,16 @@
     <div class="acts">
       <button class="mini" id="st-close">关闭</button>
       <button class="mini solid" id="st-ok">保存</button>
+    </div>
+  </div>
+</div>
+
+<div class="mask" id="healthmask">
+  <div class="modal" style="width:min(640px, calc(100vw - 40px))">
+    <h2>洗库体检 <span class="tip" data-tip="扫描全库：重复记录、缺邮箱/垂类/状态、超过90天没动静的「新发现」；删除前建议先导出一份 CSV 备份">!</span></h2>
+    <div id="hc-body"><div class="state">扫描中…</div></div>
+    <div class="acts">
+      <button class="mini" id="hc-close">关闭</button>
     </div>
   </div>
 </div>
@@ -552,7 +574,7 @@
   }
 
   /* ---------- 读取与渲染 ---------- */
-  var SEL_FULL = "channel_id,channel_name,channel_url,subscribers,score_total,status,status_date,added_date,category,content_category,ai_category,ai_content_category,description,discovered_by,emails,last_edited_by,last_edited_at";
+  var SEL_FULL = "channel_id,channel_name,channel_url,subscribers,score_total,status,status_date,added_date,category,content_category,ai_category,ai_content_category,description,discovered_by,emails,last_checked,last_edited_by,last_edited_at";
   var SEL_BASE = "channel_id,channel_name,channel_url,subscribers,score_total,status,category,content_category,discovered_by,emails";
 
   function load() {
@@ -653,6 +675,119 @@
     toast("已导出 " + view.length + " 条（当前筛选结果）");
   }
   document.getElementById("q-export").onclick = exportCsv;
+
+  /* ---------- 洗库体检 ---------- */
+  function openHealth() {
+    $("healthmask").classList.add("on");
+    renderHealth();
+  }
+  function healthScan() {
+    var byId = {};
+    rows.forEach(function (r) {
+      var k = r.channel_id || ("(无ID)" + (r.channel_name || ""));
+      (byId[k] = byId[k] || []).push(r);
+    });
+    var dupGroups = Object.keys(byId).filter(function (k) { return byId[k].length > 1; });
+    var miss = [], zombie = [];
+    var cut = new Date(Date.now() - 90 * 864e5);
+    function d(s) { return s ? new Date(String(s).replace(" ", "T")) : null; }
+    rows.forEach(function (r) {
+      var w = [];
+      if (!r.emails) w.push("缺邮箱");
+      if (!r.content_category && !r.ai_content_category) w.push("缺内容垂类");
+      if (!r.category && !r.ai_category) w.push("缺带货分类");
+      if (!r.status) w.push("缺状态");
+      if (w.length) miss.push({ r: r, why: w.join("、") });
+      if (r.status === "新发现") {
+        var t = d(r.last_checked) || d(r.status_date) || d(r.added_date);
+        if (t && t < cut) zombie.push({ r: r, why: "入库后 " + Math.floor((Date.now() - t.getTime()) / 864e5) + " 天无动静" });
+      }
+    });
+    return { byId: byId, dupGroups: dupGroups, miss: miss, zombie: zombie };
+  }
+  function renderHealth() {
+    var h = healthScan(), parts = [], nIssues = 0;
+    function link(r) {
+      return '<a href="' + esc(r.channel_url || "#") + '" target="_blank" rel="noopener">' + esc(r.channel_name || r.channel_id || "(无名)") + "</a>";
+    }
+    function rowHtml(r, why) {
+      return '<div class="hrow">' + link(r) + '<span class="hwhy">' + esc(why) + "</span>" +
+        '<button class="mini" data-fix="' + esc(r.channel_id || "") + '">补齐</button>' +
+        '<button class="mini danger" data-del="' + esc(r.channel_id || "") + '">删除</button></div>';
+    }
+    if (h.dupGroups.length) {
+      var rowsHtml = [];
+      h.dupGroups.forEach(function (k) {
+        var g = h.byId[k];
+        g.forEach(function (r, i) {
+          rowsHtml.push(rowHtml(r, "频道ID重复（共 " + g.length + " 条）" + (i === 0 ? " · 建议保留这条、删其余" : "")));
+        });
+      });
+      nIssues += h.dupGroups.length;
+      parts.push('<div class="hsec"><b>① 重复记录 · ' + h.dupGroups.length + " 组</b>" + rowsHtml.join("") + "</div>");
+    }
+    if (h.miss.length) {
+      nIssues += h.miss.length;
+      parts.push('<div class="hsec"><b>② 缺关键字段 · ' + h.miss.length + " 条</b>" +
+        h.miss.map(function (x) { return rowHtml(x.r, x.why); }).join("") + "</div>");
+    }
+    if (h.zombie.length) {
+      nIssues += h.zombie.length;
+      parts.push('<div class="hsec"><b>③ 长期无动静（90天+） · ' + h.zombie.length + " 条</b>" +
+        h.zombie.map(function (x) { return rowHtml(x.r, x.why); }).join("") + "</div>");
+    }
+    $("hc-body").innerHTML = parts.length
+      ? parts.join("") + '<div class="hok">共 ' + nIssues + ' 个问题 · 删除前建议先点「导出 CSV」备份</div>'
+      : '<div class="hok">库很干净，没发现重复 / 缺字段 / 僵尸记录</div>';
+  }
+  $("hc-body").onclick = async function (ev) {
+    var fix = ev.target.closest("[data-fix]"), del = ev.target.closest("[data-del]");
+    if (fix) {
+      var r = rowOf(fix.dataset.fix);
+      if (r) openEdit(r);
+      return;
+    }
+    if (del) {
+      var cid = del.dataset.del;
+      var r2 = rowOf(cid);
+      if (!AUTH) { toast("删除需要登录"); return; }
+      if (!cid) { toast("该记录没有频道ID，暂不能在线删除"); return; }
+      var dupN = rows.filter(function (x) { return x.channel_id === cid; }).length;
+      var name = (r2 && r2.channel_name) || cid;
+      if (!confirm("确定删除「" + name + "」？" + (dupN > 1 ? "（该频道ID共 " + dupN + " 条重复记录，会一起删掉）" : "") + "\n删除后无法恢复，建议先导出一份 CSV 备份。")) return;
+      del.disabled = true;
+      try {
+        await deleteRow(cid);
+        rows = rows.filter(function (x) { return x.channel_id !== cid; });
+        renderStats(); apply(); renderHealth();
+        toast("已删除 " + name + (dupN > 1 ? "（共 " + dupN + " 条）" : ""));
+      } catch (e) {
+        del.disabled = false;
+        toast("删除失败：" + e.message);
+      }
+    }
+  };
+  async function deleteRow(cid) {
+    function go() {
+      return fetch(URL + "/rest/v1/influencers?channel_id=eq." + encodeURIComponent(cid), {
+        method: "DELETE", headers: authHeaders()
+      });
+    }
+    var r = await go();
+    if (r.status === 401) {
+      var ok = await tryRefresh();
+      if (!ok) throw new Error("登录过期，请重新登录");
+      r = await go();
+    }
+    if (!r.ok) {
+      var d = await r.json().catch(function () { return {}; });
+      throw new Error(d.message || ("HTTP " + r.status));
+    }
+  }
+  $("hc-btn").onclick = openHealth;
+  $("hc-close").onclick = function () { $("healthmask").classList.remove("on"); };
+  $("healthmask").onclick = function () { $("healthmask").classList.remove("on"); };
+  $("healthmask").querySelector(".modal").onclick = function (ev) { ev.stopPropagation(); };
 
   function paint() {
     var total = Math.max(1, Math.ceil(view.length / PAGE));
@@ -1978,7 +2113,7 @@ s + " 드림";
   $("ed-ok").onclick = function () { saveEdit(false, false); };
   $("ed-cancel").onclick = function () { $("editmask").classList.remove("on"); };
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape") { $("loginmask").classList.remove("on"); $("editmask").classList.remove("on"); $("mailmask").classList.remove("on"); $("setmask").classList.remove("on"); if (MN.running) MN.S.stop = true; $("minemask").classList.remove("on"); }
+    if (e.key === "Escape") { $("loginmask").classList.remove("on"); $("editmask").classList.remove("on"); $("mailmask").classList.remove("on"); $("setmask").classList.remove("on"); $("healthmask").classList.remove("on"); if (MN.running) MN.S.stop = true; $("minemask").classList.remove("on"); }
   });
   document.getElementById("q").addEventListener("input", apply);
   document.getElementById("prev").onclick = function () { page--; paint(); };
