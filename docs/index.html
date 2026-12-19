@@ -209,20 +209,19 @@
     padding:8px; margin-bottom:10px; box-shadow:var(--shadow-s);
     animation:rowin .38s var(--ease) both;
   }
-  .mcard-in { background:var(--surface); border-radius:14px; padding:14px 16px; display:flex; flex-direction:column; gap:9px; }
+  .mcard-in { background:var(--surface); border-radius:14px; padding:12px 16px; display:flex; flex-direction:column; gap:8px; }
   .mc-top { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
   .mc-name a { font-size:15.5px; font-weight:600; color:var(--ink); text-decoration:none; letter-spacing:-.015em; }
   .mc-name a:hover { color:var(--peri-ink); }
-  .mc-links a { font-size:11.5px; color:var(--ink-3); text-decoration:none; margin-left:10px; }
+  .mc-links { display:flex; gap:12px; }
+  .mc-links a { font-size:11.5px; color:var(--ink-3); text-decoration:none; }
   .mc-links a:hover { color:var(--peri-ink); }
   .mc-top .done { margin-left:auto; }
   .mc-pills { display:flex; gap:6px; flex-wrap:wrap; }
-  .mc-nums { display:flex; gap:26px; flex-wrap:wrap; }
-  .mc-nums div { font-size:11px; color:var(--ink-3); }
-  .mc-nums b { display:block; font-size:14.5px; color:var(--ink); font-weight:600; font-variant-numeric:tabular-nums; }
+  .mc-nums { display:flex; gap:6px 22px; flex-wrap:wrap; align-items:baseline; }
+  .mc-nums span { font-size:11px; color:var(--ink-3); white-space:nowrap; }
+  .mc-nums b { font-size:13.5px; color:var(--ink); font-weight:600; font-variant-numeric:tabular-nums; margin-left:5px; }
   .mc-mail { font-size:11.5px; color:var(--ink-2); word-break:break-all; }
-  .mc-thumbs { display:flex; gap:8px; }
-  .mc-thumbs img { width:86px; height:48px; object-fit:cover; border-radius:8px; background:var(--inset); }
   .mc-acts { display:flex; gap:8px; flex-wrap:wrap; border-top:1px solid var(--hair-soft); padding-top:10px; }
   .mc-acts .mini { height:30px; padding:0 13px; font-size:12px; }
   .flag { font-size:10.5px; color:var(--sand-ink); margin-top:3px; }
@@ -240,7 +239,7 @@
     .cats, .who { display:none; }
     .row.head span:nth-child(2), .row.head span:nth-child(6) { display:none; }
     .acct .whoami { display:none; }
-    .mc-nums { gap:16px; }
+    .mc-nums { gap:6px 14px; }
   }
 </style>
 </head>
@@ -1435,13 +1434,16 @@
   function mineCard(r, i) {
     var s = r.scores || {};
     var flags = (r.gate_flags || []).map(function (f) { return '<span class="tag mist">' + esc(f) + "</span>"; }).join("");
-    var ai = r.ai_analyzed
-      ? '<span class="tag ai">' + esc(r.ai_content_category) + " → " + esc(r.ai_category) + " · 相关度 " + r.ai_relevance +
-        ((r.ai_tags || []).length ? " · " + esc((r.ai_tags || []).join("/")) : "") + "</span>"
-      : "";
-    var thumbs = (r.recent_thumbnails || []).slice(0, 2).map(function (t) {
-      return '<img src="' + esc(t) + '" alt="" loading="lazy">';
-    }).join("");
+    var cc = r.content_category || r.ai_content_category || "";
+    var bc = r.category || r.ai_category || "";
+    var pills = "";
+    if (cc) pills += '<span class="tag">' + esc(cc) + "</span>";
+    if (bc) pills += '<span class="tag biz">' + esc(bc) + "</span>";
+    if (r.ai_analyzed) {
+      pills += '<span class="tag ai">AI 相关度 ' + r.ai_relevance +
+        ((r.ai_tags || []).length ? " · " + esc((r.ai_tags || []).join("/")) : "") + "</span>";
+    }
+    pills += flags;
     var op;
     if (r._saved) {
       op = '<span class="done">' + (r._saved === "dup" ? "已在库中"
@@ -1458,24 +1460,21 @@
     }
     return '<div class="mcard' + (r._saved ? " dim" : "") + '"><div class="mcard-in">' +
       '<div class="mc-top">' +
-        '<div><div class="mc-name"><a href="' + esc(r.channel_url || "#") + '" target="_blank" rel="noopener">' + esc(r.channel_name) + "</a></div>" +
-        '<div class="mc-links"><a href="' + esc(r.about_url || r.channel_url || "#") + '" target="_blank" rel="noopener">主页简介</a></div></div>' +
         '<span class="scoreb">' + (s.total == null ? "-" : s.total) + "</span>" +
+        '<div class="mc-name"><a href="' + esc(r.channel_url || "#") + '" target="_blank" rel="noopener">' + esc(r.channel_name) + "</a></div>" +
+        '<div class="mc-links"><a href="' + esc(r.about_url || r.channel_url || "#") + '" target="_blank" rel="noopener">主页简介</a></div>' +
+        (r._saved || r._saving ? op : "") +
       "</div>" +
-      '<div class="mc-pills">' +
-        '<span class="tag">' + esc(r.content_category || "—") + "</span>" +
-        '<span class="tag biz">' + esc(r.category || "—") + "</span>" + ai + flags +
-      "</div>" +
+      (pills ? '<div class="mc-pills">' + pills + "</div>" : "") +
       '<div class="mc-nums">' +
-        "<div>订阅<b>" + (r.subscribers || 0).toLocaleString() + "</b></div>" +
-        "<div>近30天<b>" + (r.recent_video_count_30d || 0) + " 条</b></div>" +
-        "<div>均播<b>" + (r.avg_views_30d || 0).toLocaleString() + "</b></div>" +
-        "<div>播/订比<b>" + (r.view_sub_ratio || 0) + "%</b></div>" +
-        "<div>最近更新<b>" + esc(r.last_upload || "—") + "</b></div>" +
+        "<span>订阅<b>" + (r.subscribers || 0).toLocaleString() + "</b></span>" +
+        "<span>近30天<b>" + (r.recent_video_count_30d || 0) + " 条</b></span>" +
+        "<span>均播<b>" + (r.avg_views_30d || 0).toLocaleString() + "</b></span>" +
+        "<span>播/订比<b>" + (r.view_sub_ratio || 0) + "%</b></span>" +
+        "<span>最近更新<b>" + esc(r.last_upload || "—") + "</b></span>" +
       "</div>" +
-      (thumbs ? '<div class="mc-thumbs">' + thumbs + "</div>" : "") +
       '<div class="mc-mail">' + esc((r.emails || []).join(", ") || "未公开") + "</div>" +
-      '<div class="mc-acts">' + op + "</div>" +
+      ((r._saved || r._saving) ? "" : '<div class="mc-acts">' + op + "</div>") +
     "</div></div>";
   }
 
