@@ -164,6 +164,32 @@
   .state { text-align:center; padding:60px 20px; color:var(--ink-2); font-size:14px; }
   footer { text-align:center; color:var(--ink-3); font-size:12px; margin-top:28px; }
 
+  /* ---------- 挖掘面板 ---------- */
+  .modal.wide { width:min(940px, calc(100vw - 40px)); }
+  .mrow2 { display:flex; gap:10px; flex-wrap:wrap; }
+  .mrow2 .fld { flex:1; min-width:110px; }
+  .mlog {
+    max-height:150px; overflow:auto; background:var(--inset); border:1px solid var(--hair-soft);
+    border-radius:10px; padding:10px 12px; font-size:12px; color:var(--ink-2);
+    margin-top:12px; display:none; line-height:1.8;
+  }
+  .mlog.on { display:block; }
+  .mres { margin-top:14px; overflow-x:auto; }
+  .mitem {
+    display:grid; grid-template-columns:minmax(170px,2.2fr) 88px 62px 78px 58px minmax(130px,1.5fr) 92px;
+    gap:10px; align-items:center; border:1px solid var(--hair-soft); border-radius:12px;
+    padding:10px 14px; background:var(--surface); margin-bottom:8px; min-width:760px;
+    animation:rowin .38s var(--ease) both;
+  }
+  .mitem.head { background:var(--inset); padding:8px 14px; font-size:11.5px; color:var(--ink-3); min-width:760px; }
+  .mname a { font-size:14px; font-weight:600; color:var(--ink); text-decoration:none; }
+  .mname a:hover { color:var(--accent); }
+  .flag { font-size:10.5px; color:var(--warn); margin-top:3px; }
+  .msave { display:flex; gap:6px; align-items:center; }
+  .msave .mini { height:28px; padding:0 12px; font-size:12px; }
+  .done { font-size:12px; color:var(--ok); white-space:nowrap; }
+  .dim { opacity:.55; }
+
   @media (max-width:860px) {
     .row { grid-template-columns:minmax(140px,2fr) 84px 56px minmax(80px,1fr); }
     .cats, .who { display:none; }
@@ -197,7 +223,7 @@
     <button id="next">下一页</button>
   </div>
 
-  <footer>数据源：Supabase · 未登录只读 · 登录后可改状态 / 补邮箱垂类，改动记操作人</footer>
+  <footer>数据源：Supabase · 未登录只读 · 登录后可改状态 / 补邮箱垂类 / 挖掘新达人，改动记操作人</footer>
 </div>
 
 <div class="mask" id="loginmask">
@@ -227,6 +253,30 @@
       <button class="mini" id="ed-cancel">取消</button>
       <button class="mini solid" id="ed-ok">保存</button>
     </div>
+  </div>
+</div>
+
+<div class="mask" id="minemask">
+  <div class="modal wide">
+    <h2>⛏ 挖掘新达人</h2>
+    <p class="hint">在你自己的浏览器里直连 YouTube 挖掘，API Key 只存在你这台电脑，不会上传到任何服务器</p>
+    <div class="fld"><label>YouTube API Key</label><input id="mn-key" type="password" placeholder="AIza…" autocomplete="off"></div>
+    <div class="fld"><label>关键词（韩语）</label><input id="mn-kw" placeholder="例：운동화 / 자취방 / 미니백" autocomplete="off"></div>
+    <div class="fld" id="mn-cats"><label>不知道搜什么？点垂类挑现成的词</label><div class="chips" id="mn-catchips"></div><div class="chips" id="mn-kwchips" style="margin-top:6px"></div></div>
+    <div class="mrow2">
+      <div class="fld"><label>订阅下限</label><input id="mn-min" type="number" value="3000"></div>
+      <div class="fld"><label>订阅上限</label><input id="mn-max" type="number" value="50000"></div>
+      <div class="fld"><label>同族变体数</label><input id="mn-var" type="number" value="5" min="0" max="10"></div>
+    </div>
+    <p class="hint" id="mn-cost" style="margin:2px 0 0"></p>
+    <div class="err" id="mn-err"></div>
+    <div class="acts">
+      <button class="mini" id="mn-close">关闭</button>
+      <button class="mini" id="mn-stop" style="display:none">停止</button>
+      <button class="mini solid" id="mn-run">开始挖掘</button>
+    </div>
+    <div class="mlog" id="mn-log"></div>
+    <div class="mres" id="mn-res"></div>
   </div>
 </div>
 
@@ -283,7 +333,8 @@
     document.body.classList.toggle("logged", !!AUTH);
     var el = $("acct");
     if (AUTH) {
-      el.innerHTML = '<span class="whoami" title="' + esc(AUTH.email) + '">' + esc(nickOf(AUTH.email)) + '</span><button class="mini" id="logout">退出</button>';
+      el.innerHTML = '<span class="whoami" title="' + esc(AUTH.email) + '">' + esc(nickOf(AUTH.email)) + '</span><button class="mini" id="minebtn">⛏ 挖掘</button><button class="mini" id="logout">退出</button>';
+      $("minebtn").onclick = openMine;
       $("logout").onclick = function () {
         AUTH = null;
         localStorage.removeItem("kf_auth");
@@ -515,13 +566,940 @@
     document.getElementById("next").disabled = page >= total - 1;
   }
 
+  /* ==========================================================
+     挖掘管道（从主站 youtube_api.py 逐字移植，口径一字不差）
+     纯逻辑段：不碰 DOM，可单独抽出做 node 对拍测试
+     ========================================================== */
+  /*==MINING-BEGIN==*/
+  var YT_BASE = "https://www.googleapis.com/youtube/v3";
+  var DAILY_LIMIT = 10000;
+
+  var MINING_DEFAULTS = {
+    min_subs: 3000, max_subs: 50000, days_active: 30, score_threshold: 45,
+    weights: { relevance: 50, data_health: 20, frequency: 15, commercial: 15 },
+    ai_min_relevance: 40,
+    dedup_rules: { onboarded_days: -1, rejected_days: 30, emailed_days: 7, discovered_days: 7, eliminated_days: 90 },
+    results_per_keyword: 100, window_days: 90,
+    shorts_mode: true, dual_order: true,
+    recall_mode: "channel", channel_results: 50,
+    variant_count: 5, extra_variants: "",
+    shop_gate: true, vertical_gate: true
+  };
+
+  var CATEGORY_KEYWORDS = {
+    "家居收纳": ["자취방", "원룸", "수납", "정리", "인테리어", "집꾸미기", "다이소", "방꾸미기", "혼자 사는", "작은 방", "살림", "정리정돈"],
+    "平价美妆": ["가성비 화장품", "학생 메이크업", "올리브영", "데일리 메이크업", "로드샵", "맑은 메이크업", "출근 메이크업", "화장품 추천", "선크림", "립", "파운데이션"],
+    "宿舍好物": ["대학생 필수템", "기숙사", "개강 준비물", "대학생 브이로그", "기숙사 꾸미기", "자취생"],
+    "通勤配件": ["직장인 가방", "출근 가방", "미니백", "통근룩", "왓츠인마이백", "가벼운 가방", "데일리백", "출근룩"],
+    "宠物用品": ["고양이", "강아지", "반려동물", "펫용품", "펫테리어", "집사", "냥이", "멍이"],
+    "学生用品": ["문구", "공부 브이로그", "필통", "아이패드 공부", "다이소 문구", "스터디", "공부템"]
+  };
+
+  var COMMERCIAL_KEYWORDS = ["협찬", "광고", "sponsored", "#ad", "제공", "체험단", "이벤트", "구매링크", "할인코드", "프로모션", "제휴"];
+  var PRODUCT_LINK_DOMAINS = ["coupang.com", "naver.com/shop", "smartstore.naver.com", "musinsa.com", "oliveyoung.co.kr", "yes24.com", "11st.co.kr", "gmarket.co.kr", "sivillage.com"];
+  var EMAIL_RE = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
+
+  var SHOP_WORDS = [
+    "쇼핑몰", "라이브쇼핑", "라이브 스트리밍 중", "【LIVE】", "라이브에서",
+    "초특가", "정사이즈", "착샷", "1+1", "무료배송", "입고", "재입고",
+    "쿠폰", "행사", "할인 프로모션", "구매링크", "스마트스토어", "official store",
+    "특가", "세일", "할인", "라이브방송", "라이브 예", "고퀄", "브랜드상품", "무배",
+    "창고", "도매", "수입 대행", "give away"
+  ];
+  var CREATOR_WORDS = [
+    "코디", "추천", "리뷰", "후기", "언박싱", "하울", "루틴", "꿀템", "셀프",
+    "스타일링", "브이로그", "일상", "ASMR", "시술", "강의", "팁"
+  ];
+
+  var VERTICAL_SYNONYMS = {
+    "운동화": ["sneaker", "sneakers", "스니커즈", "신발", "슈즈", "shoes", "러닝화", "워킹화", "조깅화", "등산화", "슈테크", "리셀", "드로우", "신발리뷰", "나이키", "아디다스", "뉴발란스", "아식스", "호카", "온러닝", "살로몬", "반스", "컨버스", "데상트", "미즈노", "브룩스"],
+    "네일": ["nail", "네일아트", "젤네일", "속눈썹", "페디큐어", "네일샵", "매니큐어"],
+    "화장품": ["makeup", "메이크업", "뷰티", "cosmetic", "스킨케어", "기초화장"],
+    "패션": ["fashion", "코디", "룩북", "스타일", "의류", "옷", "outfit", "데일리룩"],
+    "남성의류": ["남자", "남성", "남친룩", "맨즈", "의류", "옷", "코디", "패션", "fashion", "스타일", "룩북", "outfit", "데일리룩", "오오티디", "ootd"],
+    "여성의류": ["여자", "여성", "여친룩", "의류", "옷", "코디", "패션", "fashion", "스타일", "룩북", "outfit", "데일리룩", "오오티디", "ootd"],
+    "데일리룩": ["데일리", "daily", "코디", "룩북", "오오티디", "ootd", "outfit", "패션", "fashion", "스타일", "옷", "의류", "lookbook"],
+    "가방": ["bag", "백", "mini bag", "토트백", "크로스백", "백팩"],
+    "인테리어": ["interior", "집꾸미기", "홈스타일링", "가구", "소품", "방꾸미기"],
+    "반려동물": ["고양이", "강아지", "반려묘", "반려견", "펫", "집사", "냥이", "멍이"],
+    "문구": ["stationery", "필통", "다이어리", "스티커", "데스크", "공부"],
+    "자취방": ["자취", "원룸", "자취생", "혼자 사는", "미니멀"]
+  };
+
+  var SEARCH_VARIANTS = {
+    "운동화": ["스니커즈", "러닝화", "신발 리뷰", "슈테크", "나이키", "뉴발란스", "운동화 추천", "신발 언박싱", "호카", "아디다스"],
+    "네일": ["젤네일", "네일아트", "셀프 네일", "네일 추천", "네일 시술", "속눈썹", "네일 디자인", "올리브영 네일"],
+    "화장품": ["화장품 추천", "메이크업", "스킨케어", "화장품 리뷰", "올리브영 꿀템", "기초화장품", "데일리 메이크업", "색조 화장"],
+    "패션": ["코디 추천", "룩북", "데일리룩", "하울", "스타일링", "OOTD", "옷 추천", "쇼핑하울"],
+    "남성의류": ["남자 코디", "남친룩", "남성 패션", "맨즈 코디", "남자 옷 추천", "남자 스타일링", "남자 룩북", "남자 출근룩"],
+    "여성의류": ["여자 코디", "여친룩", "여성 패션", "데일리룩", "룩북", "옷 하울", "여자 스타일링", "출근룩"],
+    "데일리룩": ["데일리 코디", "룩북", "오오티디", "OOTD", "출근룩", "일상 코디", "코디 추천", "데일리 패션"],
+    "가방": ["미니백", "토트백", "크로스백", "백팩", "데일리백", "왓츠인마이백", "가방 추천", "가방 하울"],
+    "인테리어": ["집꾸미기", "방꾸미기", "원룸 인테리어", "홈스타일링", "가구 추천", "소품 추천", "자취방 꾸미기", "이사 브이로그"],
+    "반려동물": ["고양이", "강아지", "펫용품", "반려묘", "반려견", "집사 브이로그", "강아지 용품", "펫테리어"],
+    "문구": ["필통", "다이어리 꾸미기", "다이소 문구", "공부 브이로그", "문구 추천", "문구 언박싱", "데스크 꾸미기", "스티커"],
+    "자취방": ["원룸", "자취생", "자취 브이로그", "자취 꿀템", "혼자 사는"]
+  };
+  var GENERIC_VARIANT_SUFFIXES = ["리뷰", "추천", "언박싱", "후기", "꿀템"];
+
+  var YT_CATEGORY_NAMES = {
+    "1": "Film & Animation", "2": "Autos & Vehicles", "10": "Music",
+    "15": "Pets & Animals", "17": "Sports", "19": "Travel & Events",
+    "20": "Gaming", "22": "People & Blogs", "23": "Comedy",
+    "24": "Entertainment", "25": "News & Politics", "26": "Howto & Style",
+    "27": "Education", "28": "Science & Technology", "29": "Nonprofits & Activism"
+  };
+
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  function nowStr() { var d = new Date(); return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes()); }
+
+  function makeQuota() {
+    var day = nowStr().slice(0, 10), st = null;
+    try { st = JSON.parse(lsGet("kf_quota_day") || "null"); } catch (e) { st = null; }
+    if (!st || st.date !== day) st = { date: day, used: 0 };
+    return {
+      used: st.used, lastError: "",
+      persist: function () { lsSet("kf_quota_day", JSON.stringify({ date: day, used: this.used })); },
+      remaining: function () { return Math.max(0, DAILY_LIMIT - this.used); },
+      canAfford: function (n) { return this.remaining() >= n; },
+      consume: function (n) { this.used += n; this.persist(); }
+    };
+  }
+
+  function classifyError(code, info) {
+    var err = (info && info.error) || {};
+    var errors = (err.errors && err.errors.length) ? err.errors : [{}];
+    var reason = errors[0].reason || "", message = err.message || "";
+    if (code === 403) {
+      if (reason === "quotaExceeded" || reason === "dailyLimitExceeded") return "quota";
+      if (reason === "userRateLimitExceeded" || reason === "rateLimitExceeded") return "rate_limited";
+      if (reason === "accessNotGranted") return "这个 Key 还没开通 YouTube Data API v3，去 Google Cloud Console「API 和服务→库」里点启用";
+      if (reason === "ipRefererMismatch" || reason === "blocked" || reason === "forbidden") return "API Key 被 IP/域名 限制了，去 Google Cloud Console「凭据」里编辑这个 Key 放开限制";
+      return "访问被拒绝（" + (reason || code) + "），检查 Key 是否有效";
+    }
+    if (code === 400) {
+      if (String(message).toLowerCase().indexOf("key") >= 0) return "API Key 无效，检查一下是不是复制全了、有没有多余空格";
+      return "请求有误：" + (message || "参数问题");
+    }
+    if (code === 429) return "rate_limited";
+    if (code >= 500) return "server";
+    return "YouTube 接口异常（HTTP " + code + "），稍后再试";
+  }
+
+  async function ytGet(key, Q, path, params, cost, action) {
+    if (!Q.canAfford(cost)) { Q.lastError = "今日配额不足，换个 Key 或明天再试"; return null; }
+    var p = Object.assign({}, params, { key: key });
+    var qs = Object.keys(p).map(function (k) { return encodeURIComponent(k) + "=" + encodeURIComponent(p[k]); }).join("&");
+    for (var attempt = 0; attempt <= 2; attempt++) {
+      var resp = null;
+      try { resp = await fetch(YT_BASE + "/" + path + "?" + qs); }
+      catch (e) {
+        if (attempt < 2) { await sleep(1500 * (attempt + 1)); continue; }
+        Q.lastError = "网络不通（连不上 YouTube 接口），检查网络/代理后重试";
+        return null;
+      }
+      if (resp.status === 200) { Q.consume(cost); return await resp.json(); }
+      var info = null;
+      try { info = await resp.json(); } catch (e) { info = {}; }
+      var kind = classifyError(resp.status, info);
+      if (kind === "quota") {
+        Q.used = DAILY_LIMIT; Q.persist();
+        Q.lastError = "今日 YouTube 配额已用完（10,000 units），明天自动恢复，或换一个 API Key";
+        return null;
+      }
+      if (kind === "rate_limited" || kind === "server") {
+        if (attempt < 2) { await sleep(2000 * (attempt + 1)); continue; }
+        Q.lastError = "YouTube 接口限流或临时故障，稍等一两分钟再试";
+        return null;
+      }
+      Q.lastError = kind;
+      return null;
+    }
+    return null;
+  }
+
+  async function searchVideos(key, Q, keyword, opt) {
+    opt = opt || {};
+    var maxResults = opt.maxResults || 50, order = opt.order || "date";
+    var windowDays = opt.windowDays == null ? 60 : opt.windowDays, shortsOnly = !!opt.shortsOnly;
+    var publishedAfter = new Date(Date.now() - windowDays * 864e5).toISOString().replace(/\.\d{3}Z$/, "Z");
+    var results = [], seen = {}, pageToken = null;
+    while (results.length < maxResults) {
+      var params = {
+        part: "snippet", q: keyword, type: "video",
+        maxResults: Math.min(50, maxResults - results.length),
+        order: order, publishedAfter: publishedAfter,
+        regionCode: "KR", relevanceLanguage: "ko"
+      };
+      if (shortsOnly) params.videoDuration = "short";
+      if (pageToken) params.pageToken = pageToken;
+      var data = await ytGet(key, Q, "search", params, 100, "搜索: " + keyword);
+      if (!data) break;
+      (data.items || []).forEach(function (item) {
+        var sn = item.snippet || {}, thumbs = sn.thumbnails || {};
+        var vid = (item.id || {}).videoId;
+        if (!vid || seen[vid]) return;
+        seen[vid] = 1;
+        results.push({
+          video_id: vid, title: sn.title || "", channel_id: sn.channelId || "",
+          channel_name: sn.channelTitle || "", published_at: sn.publishedAt || "",
+          description: sn.description || "",
+          thumbnail_url: ((thumbs.medium || thumbs["default"] || {}).url) || ""
+        });
+      });
+      pageToken = data.nextPageToken;
+      if (!pageToken) break;
+    }
+    return results;
+  }
+
+  async function searchChannels(key, Q, keyword, maxResults, order) {
+    maxResults = maxResults || 50; order = order || "relevance";
+    var results = [], seen = {}, pageToken = null;
+    while (results.length < maxResults) {
+      var params = {
+        part: "snippet", q: keyword, type: "channel",
+        maxResults: Math.min(50, maxResults - results.length),
+        order: order, regionCode: "KR", relevanceLanguage: "ko"
+      };
+      if (pageToken) params.pageToken = pageToken;
+      var data = await ytGet(key, Q, "search", params, 100, "频道搜索: " + keyword);
+      if (!data) break;
+      (data.items || []).forEach(function (item) {
+        var cid = (item.id || {}).channelId;
+        if (!cid || seen[cid]) return;
+        seen[cid] = 1;
+        var sn = item.snippet || {};
+        results.push({ channel_id: cid, title: sn.title || "", description: sn.description || "" });
+      });
+      pageToken = data.nextPageToken;
+      if (!pageToken) break;
+    }
+    return results;
+  }
+
+  async function getChannels(key, Q, ids) {
+    var out = {};
+    if (!ids || !ids.length) return out;
+    for (var i = 0; i < ids.length; i += 50) {
+      var batch = ids.slice(i, i + 50);
+      var data = await ytGet(key, Q, "channels", { part: "snippet,statistics,contentDetails", id: batch.join(",") }, 1, "频道详情x" + batch.length);
+      if (!data) continue;
+      (data.items || []).forEach(function (item) {
+        var cid = item.id, stats = item.statistics || {}, sn = item.snippet || {};
+        var up = ((item.contentDetails || {}).relatedPlaylists || {}).uploads || "";
+        out[cid] = {
+          channel_id: cid, channel_name: sn.title || "",
+          channel_url: "https://www.youtube.com/channel/" + cid,
+          about_url: "https://www.youtube.com/channel/" + cid + "/about",
+          description: sn.description || "", country: sn.country || "",
+          created_at: sn.publishedAt || "", yt_category: sn.category || "",
+          subscribers: parseInt(stats.subscriberCount || 0, 10),
+          total_videos: parseInt(stats.videoCount || 0, 10),
+          total_views: parseInt(stats.viewCount || 0, 10),
+          uploads_playlist_id: up,
+          avatar_url: ((sn.thumbnails || {})["default"] || {}).url || ""
+        };
+      });
+    }
+    return out;
+  }
+
+  async function getRecentUploads(key, Q, playlistId, maxResults) {
+    if (!playlistId) return [];
+    var data = await ytGet(key, Q, "playlistItems", { part: "snippet,contentDetails", playlistId: playlistId, maxResults: maxResults || 10 }, 1, "最近上传");
+    if (!data) return [];
+    return (data.items || []).map(function (item) {
+      var sn = item.snippet || {}, thumbs = sn.thumbnails || {};
+      return {
+        video_id: (item.contentDetails || {}).videoId || "",
+        title: sn.title || "", published_at: sn.publishedAt || "",
+        description: sn.description || "",
+        thumbnail_url: ((thumbs.medium || thumbs["default"] || {}).url) || ""
+      };
+    });
+  }
+
+  async function getVideoStats(key, Q, ids) {
+    var out = {};
+    if (!ids || !ids.length) return out;
+    for (var i = 0; i < ids.length; i += 50) {
+      var batch = ids.slice(i, i + 50);
+      var data = await ytGet(key, Q, "videos", { part: "statistics,snippet", id: batch.join(",") }, 1, "视频数据x" + batch.length);
+      if (!data) continue;
+      (data.items || []).forEach(function (item) {
+        var stats = item.statistics || {}, sn = item.snippet || {};
+        out[item.id] = {
+          views: parseInt(stats.viewCount || 0, 10),
+          likes: parseInt(stats.likeCount || 0, 10),
+          comments: parseInt(stats.commentCount || 0, 10),
+          title: sn.title || "", tags: sn.tags || [],
+          description: sn.description || "",
+          category_id: String(sn.categoryId || "")
+        };
+      });
+    }
+    return out;
+  }
+
+  function extractEmails(texts) {
+    var seen = {};
+    (texts || []).forEach(function (t) {
+      if (!t) return;
+      var found = String(t).match(EMAIL_RE) || [];
+      found.forEach(function (e) {
+        e = e.toLowerCase();
+        if (["example", "test", "image", "photo"].some(function (s) { return e.indexOf(s) >= 0; })) return;
+        seen[e] = 1;
+      });
+    });
+    return Object.keys(seen);
+  }
+
+  function detectCommercial(descriptions, tagsList) {
+    var allText = (descriptions || []).join(" ").toLowerCase();
+    var allTags = (tagsList || []).map(function (t) { return (t || []).join(" "); }).join(" ").toLowerCase();
+    var combined = allText + " " + allTags;
+    var evidence = [];
+    COMMERCIAL_KEYWORDS.forEach(function (kw) { if (combined.indexOf(kw.toLowerCase()) >= 0) evidence.push(kw); });
+    PRODUCT_LINK_DOMAINS.forEach(function (d) { if (combined.indexOf(d) >= 0) evidence.push("商品链接(" + d + ")"); });
+    var score;
+    if (["협찬", "광고", "sponsored", "#ad"].some(function (k) { return evidence.indexOf(k) >= 0; })) score = 25;
+    else if (evidence.some(function (e) { return e.indexOf("商品链接") >= 0; })) score = 20;
+    else if (evidence.length) score = 15;
+    else score = 5;
+    return { has_commercial: evidence.length > 0, evidence: evidence.slice(0, 5), score: score };
+  }
+
+  function median(values) {
+    if (!values || !values.length) return 0;
+    var s = values.slice().sort(function (a, b) { return a - b; });
+    var mid = Math.floor(s.length / 2);
+    return s.length % 2 === 1 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+  }
+
+  async function verifyChannel(key, Q, info, cfg) {
+    var days = (cfg && cfg.days_active) || 30;
+    var uploads = await getRecentUploads(key, Q, info.uploads_playlist_id, 10);
+    if (!uploads.length) return null;
+    var latest = uploads[0].published_at;
+    var latestMs = Date.parse(latest);
+    var cutoff = Date.now() - days * 864e5;
+    if (latestMs < cutoff) return null;
+    var stats = await getVideoStats(key, Q, uploads.map(function (v) { return v.video_id; }));
+    var recentViews = [], allViews = [], rTitles = [], rDescs = [], rThumbs = [], rTags = [], rCats = [];
+    uploads.forEach(function (v) {
+      var pub = Date.parse(v.published_at), st = stats[v.video_id];
+      if (st) allViews.push(st.views);
+      if (pub >= cutoff && st) {
+        recentViews.push(st.views);
+        rTitles.push(v.title);
+        rDescs.push(st.description || "");
+        rTags.push(st.tags || []);
+        if (st.category_id) rCats.push(st.category_id);
+      }
+      rThumbs.push({ title: v.title, url: v.thumbnail_url, date: String(v.published_at).slice(0, 10) });
+    });
+    var avg = allViews.length ? Math.trunc(allViews.reduce(function (a, b) { return a + b; }, 0) / allViews.length) : 0;
+    var subs = info.subscribers;
+    var med = median(allViews);
+    var ratio = subs > 0 ? med / subs * 100 : 0;
+    var emails = extractEmails([info.description || ""].concat(rDescs));
+    var commercial = detectCommercial(rDescs, rTags);
+    var ytc = "";
+    if (rCats.length) {
+      var counts = {}, order = [];
+      rCats.forEach(function (c) { if (!(c in counts)) order.push(c); counts[c] = (counts[c] || 0) + 1; });
+      order.sort(function (a, b) { return counts[b] - counts[a]; });
+      ytc = order.slice(0, 3).map(function (c) { return (YT_CATEGORY_NAMES[c] || c) + "×" + counts[c]; }).join(" · ");
+    }
+    return Object.assign(info, {
+      last_upload: String(latest).slice(0, 10),
+      last_upload_days_ago: Math.floor((Date.now() - latestMs) / 864e5),
+      recent_uploads_count: uploads.length,
+      recent_video_count_30d: recentViews.length,
+      avg_views_30d: avg,
+      median_views: Math.trunc(med),
+      view_sub_ratio: Math.round(ratio * 10) / 10,
+      recent_titles: rTitles.slice(0, 5),
+      recent_thumbnails: rThumbs.slice(0, 5),
+      recent_descriptions: rDescs.slice(0, 5).map(function (d) { return String(d).slice(0, 300); }),
+      recent_tags: rTags.slice(0, 5),
+      yt_video_categories: ytc,
+      emails: emails,
+      commercial_history: commercial
+    });
+  }
+
+  function scoreChannel(info, cfg) {
+    cfg = cfg || MINING_DEFAULTS;
+    var w = Object.assign({}, MINING_DEFAULTS.weights, cfg.weights || {});
+    var s = {};
+    var rawRel = info.ai_relevance == null ? 50 : info.ai_relevance;
+    rawRel = Math.max(0, Math.min(100, Math.round(Number(rawRel))));
+    if (isNaN(rawRel)) rawRel = 50;
+    s.relevance_raw = rawRel;
+    s.relevance = Math.round(rawRel * w.relevance / 100);
+    var ratio = info.view_sub_ratio || 0, rawData;
+    if (ratio >= 10) rawData = 100; else if (ratio >= 5) rawData = 75; else if (ratio >= 2) rawData = 50; else if (ratio >= 1) rawData = 35; else rawData = 20;
+    s.data_health_raw = rawData;
+    s.data_health = Math.round(rawData * w.data_health / 100);
+    var rc = info.recent_video_count_30d || 0, rawFreq;
+    if (rc >= 4) rawFreq = 100; else if (rc === 3) rawFreq = 80; else if (rc === 2) rawFreq = 65; else if (rc === 1) rawFreq = 40; else rawFreq = 15;
+    s.frequency_raw = rawFreq;
+    s.frequency = Math.round(rawFreq * w.frequency / 100);
+    var rawSrc = ((info.commercial_history || {}).score) || 5;
+    var rawComm = Math.round(rawSrc / 25 * 100);
+    s.commercial_raw = rawComm;
+    s.commercial = Math.round(rawComm * w.commercial / 100);
+    var total = s.relevance + s.data_health + s.frequency + s.commercial;
+    var totalW = w.relevance + w.data_health + w.frequency + w.commercial;
+    if (totalW && totalW !== 100) total = Math.round(total * 100 / totalW);
+    s.total = total;
+    return s;
+  }
+
+  function shouldExclude(cid, dbRecords, cfg) {
+    cfg = cfg || MINING_DEFAULTS;
+    var rules = cfg.dedup_rules || MINING_DEFAULTS.dedup_rules;
+    var today = new Date();
+    for (var i = 0; i < (dbRecords || []).length; i++) {
+      var rec = dbRecords[i];
+      if (rec.channel_id !== cid) continue;
+      var status = rec.status || "新发现";
+      var dateStr = rec.status_date || rec.added_date || "";
+      if (!dateStr) return false;
+      var sd = new Date(String(dateStr).slice(0, 10) + "T00:00:00");
+      if (isNaN(sd.getTime())) return false;
+      var days = Math.floor((today - sd) / 864e5);
+      if (status === "已引入") { var l1 = rules.onboarded_days == null ? -1 : rules.onboarded_days; return l1 === -1 ? true : days < l1; }
+      if (status === "已拒绝") return days < (rules.rejected_days == null ? 30 : rules.rejected_days);
+      if (status === "已发邮件") return days < (rules.emailed_days == null ? 7 : rules.emailed_days);
+      if (status === "新发现") return days < (rules.discovered_days == null ? 7 : rules.discovered_days);
+      if (status === "已淘汰") { var l2 = rules.eliminated_days == null ? 90 : rules.eliminated_days; return l2 === -1 ? true : days < l2; }
+    }
+    return false;
+  }
+
+  function parseExtraVariants(raw) {
+    var out = {};
+    String(raw || "").split(";").forEach(function (chunk) {
+      var i = chunk.indexOf("=");
+      if (i < 0) return;
+      var k = chunk.slice(0, i).trim();
+      var vals = chunk.slice(i + 1).split("|").map(function (x) { return x.trim(); }).filter(Boolean);
+      if (k && vals.length) out[k] = vals;
+    });
+    return out;
+  }
+
+  function expandKeyword(keyword, cfg) {
+    cfg = cfg || MINING_DEFAULTS;
+    var kw = String(keyword || "").trim();
+    if (!kw) return [];
+    var n = parseInt(cfg.variant_count == null ? 5 : cfg.variant_count, 10);
+    if (isNaN(n)) n = 5;
+    var out = [kw];
+    if (n <= 0) return out;
+    var manual = parseExtraVariants(cfg.extra_variants || "");
+    var low = kw.toLowerCase();
+    var cands = [];
+    cands = cands.concat(manual[kw] || manual[low] || []);
+    var table = SEARCH_VARIANTS[kw] || SEARCH_VARIANTS[low];
+    var toks = kw.split(/\s+/).filter(Boolean);
+    if (table) {
+      cands = cands.concat(table);
+    } else if (toks.length > 1) {
+      var hit = null;
+      for (var i = 0; i < toks.length; i++) {
+        var t = toks[i];
+        if (SEARCH_VARIANTS[t] || SEARCH_VARIANTS[t.toLowerCase()] || manual[t] || manual[t.toLowerCase()]) { hit = [i, t]; break; }
+      }
+      if (hit) {
+        var syns = (manual[hit[1]] || manual[hit[1].toLowerCase()] || [])
+          .concat(SEARCH_VARIANTS[hit[1]] || SEARCH_VARIANTS[hit[1].toLowerCase()] || []);
+        syns.forEach(function (s) {
+          if (s.indexOf(" ") >= 0) return;
+          var swapped = toks.slice();
+          swapped[hit[0]] = s;
+          cands.push(swapped.join(" "));
+        });
+      }
+    } else {
+      GENERIC_VARIANT_SUFFIXES.forEach(function (sfx) { cands.push(kw + " " + sfx); });
+    }
+    var seen = {}; seen[low] = 1;
+    for (var j = 0; j < cands.length; j++) {
+      if (out.length > n) break;
+      var c = String(cands[j] || "").trim(), cl = c.toLowerCase();
+      if (!c || seen[cl]) continue;
+      seen[cl] = 1;
+      out.push(c);
+    }
+    return out;
+  }
+
+  function estimateSearchCost(cfg, keyword) {
+    cfg = cfg || MINING_DEFAULTS;
+    var nVar = parseInt(cfg.variant_count == null ? 5 : cfg.variant_count, 10);
+    if (isNaN(nVar)) nVar = 5;
+    nVar = Math.max(0, nVar);
+    if (keyword) nVar = Math.max(0, expandKeyword(keyword, cfg).length - 1);
+    var mode = String(cfg.recall_mode || "channel").toLowerCase();
+    var chanPages = Math.max(1, Math.ceil((cfg.channel_results == null ? 50 : cfg.channel_results) / 50));
+    var cost = 0;
+    if (mode === "both" || mode === "video") {
+      cost += Math.max(1, Math.ceil((cfg.results_per_keyword == null ? 100 : cfg.results_per_keyword) / 50)) * 100;
+      if (cfg.shorts_mode !== false) cost += 100;
+      if (cfg.dual_order !== false) cost += 100;
+    }
+    if (mode === "both" || mode === "channel") cost += chanPages * 100;
+    cost += nVar * chanPages * 100;
+    return cost;
+  }
+
+  function verticalRoots(keyword) {
+    var roots = {};
+    String(keyword || "").trim().split(/[\s\-/,]+/).forEach(function (tok) {
+      tok = tok.trim();
+      if (tok.length >= 2) {
+        roots[tok.toLowerCase()] = 1;
+        (VERTICAL_SYNONYMS[tok] || []).forEach(function (s) { roots[s.toLowerCase()] = 1; });
+      }
+    });
+    return Object.keys(roots);
+  }
+
+  function shopSignal(name, titles, description) {
+    var strong = ([name || ""].concat((titles || []).slice(0, 10).filter(Boolean))).join(" ").toLowerCase();
+    var hitShop = SHOP_WORDS.filter(function (w) { return strong.indexOf(w.toLowerCase()) >= 0; });
+    var hitCre = CREATOR_WORDS.filter(function (w) { return strong.indexOf(w.toLowerCase()) >= 0; });
+    var desc = String(description || "").toLowerCase();
+    var hitDesc = SHOP_WORDS.filter(function (w) { return desc.indexOf(w.toLowerCase()) >= 0; });
+    return [hitShop, hitCre, hitDesc];
+  }
+
+  function applyShopGate(info, titles) {
+    var flags = [];
+    var sig = shopSignal(info.channel_name || "", titles, info.description || "");
+    var hitShop = sig[0], hitCre = sig[1], hitDesc = sig[2];
+    if (hitShop.length >= 2 && hitCre.length <= 1) {
+      return { keep: false, why: "店铺/直播带货号（命中 " + hitShop.slice(0, 3).join("+") + "）", flags: flags };
+    }
+    if (hitShop.length >= 2) flags.push("疑似店铺（" + hitShop.slice(0, 3).join("+") + "，但达人词 " + hitCre.length + " 个，需人看）");
+    else if (hitDesc.length >= 3 && hitCre.length <= 1) flags.push("简介含促销话术（" + hitDesc.slice(0, 3).join("+") + "，需人看）");
+    var country = String(info.country || "").toUpperCase();
+    if (country && country !== "KR") flags.push("频道国家=" + country);
+    return { keep: true, why: "", flags: flags };
+  }
+
+  function applyVerticalGate(info, roots, titles, fromChannelSearch) {
+    if (!roots || !roots.length) return { keep: true, why: "", flags: [] };
+    var name = info.channel_name || "", desc = info.description || "";
+    var ident = (name + " " + desc).toLowerCase();
+    var nIdent = roots.filter(function (r) { return ident.indexOf(r) >= 0; }).length;
+    if (nIdent) return { keep: true, why: "", flags: [] };
+    var tl = (titles || []).slice(0, 10).filter(Boolean);
+    var nVid = tl.filter(function (t) { return roots.some(function (r) { return t.toLowerCase().indexOf(r) >= 0; }); }).length;
+    if (!desc.trim()) return { keep: true, why: "", flags: ["频道简介为空，无法判垂类（需人看）"] };
+    if (!fromChannelSearch && nVid <= 1) {
+      return { keep: false, why: "跑题号：频道身份不含垂类词，仅 " + nVid + " 条视频蹭到（同族词 " + roots.length + " 个全未命中）", flags: [] };
+    }
+    return { keep: true, why: "", flags: ["频道简介未提垂类词，" + nVid + " 条视频命中（需人看）"] };
+  }
+
+  function mergeVideos(base, extra) {
+    var seen = {};
+    base.forEach(function (v) { seen[v.video_id] = 1; });
+    var merged = base.slice();
+    extra.forEach(function (v) {
+      if (!seen[v.video_id]) { seen[v.video_id] = 1; merged.push(v); }
+    });
+    return merged;
+  }
+
+  async function searchAndVerify(key, Q, cfg, keyword, dbRecords, order, say, onHit, S) {
+    dbRecords = dbRecords || [];
+    function _say(m) { if (say) { try { say(m); } catch (e) {} } }
+    var minSubs = cfg.min_subs == null ? 3000 : cfg.min_subs;
+    var maxSubs = cfg.max_subs == null ? 50000 : cfg.max_subs;
+    var resultsPerKeyword = cfg.results_per_keyword == null ? 100 : cfg.results_per_keyword;
+    var windowDays = cfg.window_days == null ? 90 : cfg.window_days;
+    var shortsMode = cfg.shorts_mode !== false;
+    var dualOrder = cfg.dual_order !== false;
+    var shopGate = cfg.shop_gate !== false;
+    var verticalGate = cfg.vertical_gate !== false;
+    var recallMode = String(cfg.recall_mode || "channel").toLowerCase();
+    var channelResults = cfg.channel_results == null ? 50 : cfg.channel_results;
+    var doChannel = recallMode === "both" || recallMode === "channel";
+    var doVideo = recallMode === "both" || recallMode === "video";
+
+    var terms = expandKeyword(keyword, cfg);
+    var chanPages = Math.max(1, Math.ceil(channelResults / 50));
+    var rootVideoCost = 0;
+    if (doVideo) {
+      rootVideoCost = Math.max(1, Math.ceil(resultsPerKeyword / 50)) * 100;
+      if (shortsMode) rootVideoCost += 100;
+      if (dualOrder) rootVideoCost += 100;
+    }
+    if (terms.length > 1) {
+      _say("搜索词扩展成 " + terms.length + " 个（母词 ＋ " + (terms.length - 1) + " 个同族词）：" + terms.join(" ／ "));
+      _say("预计搜索配额 " + estimateSearchCost(cfg, keyword));
+    }
+
+    var chanHits = [], videos = [], perTerm = [];
+    for (var ti = 0; ti < terms.length; ti++) {
+      if (S && S.stop) { _say("已手动停止搜索"); break; }
+      var term = terms[ti], isRoot = ti === 0;
+      var need = chanPages * 100 + (isRoot ? rootVideoCost : 0);
+      if (!Q.canAfford(need)) { Q.lastError = Q.lastError || ("配额不足，只搜了前 " + ti + "/" + terms.length + " 个搜索词"); break; }
+      if (doChannel || !isRoot) {
+        _say("[" + (ti + 1) + "/" + terms.length + "] 按频道搜索「" + term + "」（" + (chanPages * 100) + " units）…");
+        var hits = await searchChannels(key, Q, term, channelResults);
+        chanHits = chanHits.concat(hits);
+        perTerm.push(term + "→" + hits.length + "频道");
+      }
+      if (doVideo && isRoot) {
+        _say("[" + (ti + 1) + "/" + terms.length + "] 按视频搜索母词「" + term + "」（最多 " + resultsPerKeyword + " 条）…");
+        videos = await searchVideos(key, Q, term, { maxResults: resultsPerKeyword, order: order, windowDays: windowDays });
+        var nRoot = videos.length;
+        if (shortsMode) {
+          var shorts = await searchVideos(key, Q, term, { maxResults: 50, order: order, windowDays: windowDays, shortsOnly: true });
+          videos = mergeVideos(videos, shorts);
+        }
+        if (dualOrder) {
+          var other = order === "date" ? "relevance" : "date";
+          var extra = await searchVideos(key, Q, term, { maxResults: 50, order: other, windowDays: windowDays });
+          videos = mergeVideos(videos, extra);
+        }
+        perTerm.push("＋" + (videos.length - nRoot) + "条(Shorts/双排序)");
+      }
+    }
+    if (!videos.length && !chanHits.length) return [];
+    if (perTerm.length) _say("各搜索词召回：" + perTerm.join("｜"));
+
+    var fromCS = {};
+    chanHits.forEach(function (c) { fromCS[c.channel_id] = 1; });
+    var titlesBy = {}, orderIds = [];
+    videos.forEach(function (v) {
+      if (!titlesBy[v.channel_id]) { titlesBy[v.channel_id] = []; orderIds.push(v.channel_id); }
+      titlesBy[v.channel_id].push(v.title || "");
+    });
+    chanHits.forEach(function (c) {
+      if (!titlesBy[c.channel_id]) { titlesBy[c.channel_id] = []; orderIds.push(c.channel_id); }
+    });
+    var roots = verticalRoots(keyword);
+    var nChan = Object.keys(fromCS).length;
+    var nVideoOnly = orderIds.filter(function (c) { return !fromCS[c]; }).length;
+    _say("候选频道 " + orderIds.length + " 个（频道搜索 " + nChan + " ＋ 仅视频搜索捞到 " + nVideoOnly + "）｜垂类同族词 " + roots.length + " 个");
+
+    var ids = orderIds.filter(function (cid) { return !shouldExclude(cid, dbRecords, cfg); });
+    if (!ids.length) { _say("候选全部已在库中（都在去重冷却期内），没有新面孔"); return []; }
+
+    _say("正在拉取 " + ids.length + " 个候选频道的资料…");
+    var channels = await getChannels(key, Q, ids);
+    var inBand = [];
+    Object.keys(channels).forEach(function (cid) {
+      var info = channels[cid];
+      if (minSubs <= info.subscribers && info.subscribers <= maxSubs) inBand.push(info);
+    });
+
+    var nOff = 0, nShop = 0, nFlag = 0;
+    var survivors = inBand;
+    if (verticalGate && roots.length) {
+      survivors = [];
+      for (var a = 0; a < inBand.length; a++) {
+        var info1 = inBand[a];
+        var g1 = applyVerticalGate(info1, roots, titlesBy[info1.channel_id] || [], !!fromCS[info1.channel_id]);
+        if (!g1.keep) { nOff++; continue; }
+        if (g1.flags.length) { info1.gate_flags = (info1.gate_flags || []).concat(g1.flags); nFlag++; }
+        survivors.push(info1);
+      }
+      _say("垂类闸门（0 units）：" + inBand.length + " → " + survivors.length + "，淘汰 " + nOff + " 个跑题号");
+    }
+    var candidates = survivors;
+    if (shopGate) {
+      candidates = [];
+      for (var b = 0; b < survivors.length; b++) {
+        var info2 = survivors[b];
+        var g2 = applyShopGate(info2, titlesBy[info2.channel_id] || []);
+        if (!g2.keep) { nShop++; continue; }
+        if (g2.flags.length) { info2.gate_flags = (info2.gate_flags || []).concat(g2.flags); nFlag++; }
+        candidates.push(info2);
+      }
+      _say("店铺闸门（0 units）：淘汰 " + nShop + " 个带货/直播号、标记 " + nFlag + " 个待人工看 → 省下约 " + (2 * (nShop + nOff)) + " units");
+    }
+
+    var verified = [], total = candidates.length;
+    for (var i = 0; i < total; i++) {
+      if (S && S.stop) { _say("已手动停止，挖到的人都在下面"); break; }
+      if (!Q.canAfford(3)) { Q.lastError = Q.lastError || "配额不足，部分候选频道未完成验证"; break; }
+      _say("正在逐个验证活跃度（" + (i + 1) + "/" + total + "）…");
+      var r = await verifyChannel(key, Q, candidates[i], cfg);
+      if (r) {
+        r.scores = scoreChannel(r, cfg);
+        r.search_keyword = keyword;
+        r.category = "";
+        verified.push(r);
+        if (onHit) { try { onHit(r); } catch (e) {} }
+      }
+    }
+    verified.sort(function (x, y) { return y.scores.total - x.scores.total; });
+    return verified;
+  }
+
+  function pyListStr(arr) {
+    return "[" + (arr || []).map(function (o) {
+      return "{'title': " + JSON.stringify(o.title || "") + ", 'url': " + JSON.stringify(o.url || "") + ", 'date': " + JSON.stringify(o.date || "") + "}";
+    }).join(", ") + "]";
+  }
+
+  function buildRecord(rec, nick, email) {
+    var now = nowStr();
+    var ch = rec.commercial_history || { has_commercial: false, evidence: [], score: 5 };
+    return {
+      channel_id: rec.channel_id || "", channel_name: rec.channel_name || "",
+      channel_url: rec.channel_url || "", about_url: rec.about_url || "",
+      category: rec.category || "", content_category: rec.content_category || "",
+      subscribers: rec.subscribers || 0, avg_views_30d: rec.avg_views_30d || 0,
+      view_sub_ratio: rec.view_sub_ratio || 0, last_upload: rec.last_upload || "",
+      score_total: (rec.scores || {}).total || 0,
+      score_detail: JSON.stringify({
+        scores: rec.scores || {}, ai_category: "", ai_content_category: "",
+        ai_relevance: "", ai_tags: [], ai_analyzed: false
+      }),
+      emails: (rec.emails || []).join(", "),
+      has_commercial: !!ch.has_commercial,
+      commercial_evidence: (ch.evidence || []).join(", "),
+      recent_titles: (rec.recent_titles || []).slice(0, 3).join(" / "),
+      thumbnails: pyListStr(rec.recent_thumbnails || []),
+      status: "新发现", status_date: now, discovered_by: nick || "",
+      email_sent_date: null, introduced_date: null, notes: "",
+      added_date: now, last_checked: now,
+      last_edited_by: email, last_edited_at: new Date().toISOString()
+    };
+  }
+  /*==MINING-END==*/
+
+  /* ---------- 挖掘面板 UI ---------- */
+  var MN = { results: [], running: false, S: { stop: false }, cat: "" };
+
+  function mineCfg() {
+    var cfg = Object.assign({}, MINING_DEFAULTS);
+    var mn = parseInt($("mn-min").value, 10), mx = parseInt($("mn-max").value, 10), v = parseInt($("mn-var").value, 10);
+    cfg.min_subs = isNaN(mn) ? 3000 : mn;
+    cfg.max_subs = isNaN(mx) ? 50000 : mx;
+    cfg.variant_count = isNaN(v) ? 5 : Math.max(0, v);
+    return cfg;
+  }
+  function updateMineCost() {
+    var kw = $("mn-kw").value.trim();
+    var est = estimateSearchCost(mineCfg(), kw || null);
+    var st = null;
+    try { st = JSON.parse(lsGet("kf_quota_day") || "null"); } catch (e) { st = null; }
+    var used = (st && st.date === nowStr().slice(0, 10)) ? st.used : 0;
+    $("mn-cost").textContent = "本次搜索预计约 " + est + " units（验证每个候选约 2-3 units）· 今日已用 " + used + " / " + DAILY_LIMIT;
+  }
+  function renderCatChips() {
+    $("mn-catchips").innerHTML = Object.keys(CATEGORY_KEYWORDS).map(function (c) {
+      return '<button class="chip' + (c === MN.cat ? " on" : "") + '" data-c="' + esc(c) + '">' + esc(c) + "</button>";
+    }).join("");
+    var list = MN.cat ? CATEGORY_KEYWORDS[MN.cat] : [];
+    $("mn-kwchips").innerHTML = list.map(function (k) {
+      return '<button class="chip" data-k="' + esc(k) + '">' + esc(k) + "</button>";
+    }).join("");
+  }
+  function openMine() {
+    if (!AUTH) { toast("先登录再挖掘"); return; }
+    $("mn-key").value = lsGet("kf_yt_key") || "";
+    $("mn-err").textContent = "";
+    renderCatChips();
+    updateMineCost();
+    $("minemask").classList.add("on");
+  }
+  function say(m) {
+    var el = $("mn-log"), t = new Date();
+    el.innerHTML += "<div>" + pad2(t.getHours()) + ":" + pad2(t.getMinutes()) + ":" + pad2(t.getSeconds()) + " " + esc(m) + "</div>";
+    el.scrollTop = el.scrollHeight;
+  }
+  function loadDedupRecords() {
+    var acc = [], p = 0;
+    function step() {
+      return fetch(URL + "/rest/v1/influencers?select=channel_id,status,status_date,added_date&limit=1000&offset=" + (p * 1000),
+                   { headers: { apikey: KEY, Authorization: "Bearer " + KEY } })
+        .then(function (r) { if (!r.ok) throw new Error("读库失败 HTTP " + r.status); return r.json(); })
+        .then(function (d) {
+          acc = acc.concat(d);
+          if (d.length === 1000 && p < 4) { p++; return step(); }
+          return acc;
+        });
+    }
+    return step();
+  }
+
+  function renderMineResults() {
+    var el = $("mn-res");
+    if (!MN.results.length) return;
+    var unsaved = MN.results.filter(function (r) { return !r._saved; }).length;
+    el.innerHTML =
+      '<div class="mitem head"><span>频道</span><span>订阅</span><span>30天</span><span>播/订比</span><span>评分</span><span>邮箱</span><span>' +
+      (unsaved ? '<button class="mini" id="mn-saveall">全部入库（' + unsaved + '）</button>' : "") + "</span></div>" +
+      MN.results.map(function (r, i) {
+        var s = r.scores || {};
+        var low = (s.total || 0) < MINING_DEFAULTS.score_threshold;
+        var flags = (r.gate_flags || []).map(function (f) { return '<div class="flag">⚠ ' + esc(f) + "</div>"; }).join("");
+        var op = r._saved
+          ? '<span class="done">' + (r._saved === "revived" ? "已复活入库 ✓" : r._saved === "dup" ? "已在库中" : "已入库 ✓") + "</span>"
+          : (r._saving ? '<span class="done">入库中…</span>' : '<button class="mini solid" data-i="' + i + '">入库</button>');
+        return '<div class="mitem' + (low ? " dim" : "") + '">' +
+          '<div class="mname"><a href="' + esc(r.channel_url || "#") + '" target="_blank" rel="noopener">' + esc(r.channel_name) + "</a>" + flags + "</div>" +
+          '<div class="num">' + (r.subscribers || 0).toLocaleString() + "</div>" +
+          '<div class="num">' + (r.recent_video_count_30d || 0) + " 条</div>" +
+          '<div class="num">' + (r.view_sub_ratio || 0) + "%</div>" +
+          '<div class="score">⭐ ' + (s.total == null ? "-" : s.total) + "</div>" +
+          '<div class="mail">' + esc((r.emails || []).join(", ") || "未公开") + "</div>" +
+          '<div class="msave">' + op + "</div>" +
+        "</div>";
+      }).join("");
+  }
+
+  async function insertInfluencer(rec) {
+    var payload = buildRecord(rec, nickOf(AUTH.email), AUTH.email);
+    function post(body) {
+      return fetch(URL + "/rest/v1/influencers", {
+        method: "POST",
+        headers: Object.assign(authHeaders(), { "Content-Type": "application/json", Prefer: "return=minimal" }),
+        body: JSON.stringify(body)
+      });
+    }
+    var r = await post(payload);
+    if (r.status === 401) {
+      var ok = await tryRefresh();
+      if (!ok) throw new Error("登录过期，请重新登录");
+      r = await post(payload);
+    }
+    if (r.status === 409) {
+      // 撞唯一约束：多半是被队友「删除」过的软删行，直接复活（和主站同口径）
+      var rr = await fetch(URL + "/rest/v1/influencers?channel_id=eq." + encodeURIComponent(rec.channel_id) +
+                           "&status=eq." + encodeURIComponent("已删除"), {
+        method: "PATCH",
+        headers: Object.assign(authHeaders(), { "Content-Type": "application/json", Prefer: "return=minimal" }),
+        body: JSON.stringify({ status: "新发现", status_date: nowStr(), last_checked: nowStr(), introduced_date: null })
+      });
+      return rr.ok ? "revived" : "dup";
+    }
+    if (r.status === 400) {
+      // 表里还没有 content_category / 审计列时降级重试一次
+      var p2 = Object.assign({}, payload);
+      delete p2.content_category; delete p2.last_edited_by; delete p2.last_edited_at;
+      var r2 = await post(p2);
+      if (r2.ok) return "ok";
+      var d2 = await r2.json().catch(function () { return {}; });
+      throw new Error(d2.message || ("HTTP " + r2.status));
+    }
+    if (!r.ok) {
+      var d = await r.json().catch(function () { return {}; });
+      throw new Error(d.message || ("HTTP " + r.status));
+    }
+    return "ok";
+  }
+
+  async function saveOne(i, quiet) {
+    var r = MN.results[i];
+    if (!r || r._saving || r._saved) return;
+    r._saving = true; renderMineResults();
+    try {
+      r._saved = await insertInfluencer(r);
+      var compact = {
+        channel_id: r.channel_id, channel_name: r.channel_name, channel_url: r.channel_url,
+        subscribers: r.subscribers, score_total: (r.scores || {}).total, status: "新发现",
+        category: "", content_category: "", discovered_by: nickOf(AUTH.email),
+        emails: (r.emails || []).join(", "), last_edited_by: AUTH.email, last_edited_at: new Date().toISOString()
+      };
+      var found = false;
+      for (var j = 0; j < rows.length; j++) {
+        if (rows[j].channel_id === r.channel_id) { rows[j] = Object.assign(rows[j], compact); found = true; break; }
+      }
+      if (!found) rows.unshift(compact);
+      renderStats();
+      if (!quiet) toast("已入库 · " + r.channel_name);
+    } catch (e) {
+      if (!quiet) toast("入库失败：" + e.message);
+    }
+    r._saving = false;
+    renderMineResults();
+  }
+
+  async function runMine() {
+    if (MN.running) return;
+    var key = $("mn-key").value.trim(), kw = $("mn-kw").value.trim();
+    $("mn-err").textContent = "";
+    if (!key) { $("mn-err").textContent = "先填 YouTube API Key"; return; }
+    if (!kw) { $("mn-err").textContent = "填一个韩语关键词再开跑"; return; }
+    lsSet("kf_yt_key", key);
+    MN.running = true; MN.S = { stop: false }; MN.results = [];
+    $("mn-log").innerHTML = ""; $("mn-log").classList.add("on");
+    $("mn-res").innerHTML = "";
+    $("mn-run").disabled = true; $("mn-run").textContent = "挖掘中…"; $("mn-stop").style.display = "";
+    var Q = makeQuota(), used0 = Q.used, cfg = mineCfg();
+    say("开始挖掘「" + kw + "」· 订阅 " + cfg.min_subs + "-" + cfg.max_subs + " · 同族变体 " + cfg.variant_count + " 个");
+    try {
+      var dbRecords = await loadDedupRecords();
+      say("库内去重参照 " + dbRecords.length + " 条记录");
+      var verified = await searchAndVerify(key, Q, cfg, kw, dbRecords, "date", say,
+        function (rec) { MN.results.push(rec); renderMineResults(); }, MN.S);
+      MN.results.sort(function (a, b) { return (b.scores || {}).total - (a.scores || {}).total; });
+      renderMineResults();
+      say("完成：验证通过 " + verified.length + " 个 · 本次消耗 " + (Q.used - used0) + " units · 今日已用 " + Q.used + " / " + DAILY_LIMIT + (Q.lastError ? "（" + Q.lastError + "）" : ""));
+      if (!verified.length && !Q.lastError) say("没挖到符合条件的频道：换个关键词、放宽订阅区间，或把变体数调大试试");
+    } catch (e) {
+      say("出错：" + e.message);
+    }
+    MN.running = false;
+    $("mn-run").disabled = false; $("mn-run").textContent = "开始挖掘"; $("mn-stop").style.display = "none";
+    updateMineCost();
+  }
+
+  $("mn-run").onclick = runMine;
+  $("mn-stop").onclick = function () { MN.S.stop = true; say("收到，跑完手头这一步就停…"); };
+  $("mn-close").onclick = function () { if (MN.running) MN.S.stop = true; $("minemask").classList.remove("on"); };
+  $("mn-kw").addEventListener("input", updateMineCost);
+  ["mn-min", "mn-max", "mn-var"].forEach(function (id) { $(id).addEventListener("input", updateMineCost); });
+  $("mn-catchips").onclick = function (ev) {
+    var b = ev.target.closest(".chip");
+    if (!b) return;
+    MN.cat = MN.cat === b.dataset.c ? "" : b.dataset.c;
+    renderCatChips();
+  };
+  $("mn-kwchips").onclick = function (ev) {
+    var b = ev.target.closest(".chip");
+    if (!b) return;
+    $("mn-kw").value = b.dataset.k;
+    updateMineCost();
+  };
+  $("mn-res").onclick = async function (ev) {
+    var all = ev.target.closest("#mn-saveall");
+    if (all) {
+      all.disabled = true;
+      for (var i = 0; i < MN.results.length; i++) await saveOne(i, true);
+      apply();
+      toast("批量入库完成");
+      return;
+    }
+    var b = ev.target.closest("button[data-i]");
+    if (b) { await saveOne(parseInt(b.dataset.i, 10)); apply(); }
+  };
+
   $("li-ok").onclick = doLogin;
   $("li-cancel").onclick = function () { $("loginmask").classList.remove("on"); };
   $("li-pw").addEventListener("keydown", function (e) { if (e.key === "Enter") doLogin(); });
   $("ed-ok").onclick = function () { saveEdit(false, false); };
   $("ed-cancel").onclick = function () { $("editmask").classList.remove("on"); };
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape") { $("loginmask").classList.remove("on"); $("editmask").classList.remove("on"); }
+    if (e.key === "Escape") { $("loginmask").classList.remove("on"); $("editmask").classList.remove("on"); if (MN.running) MN.S.stop = true; $("minemask").classList.remove("on"); }
   });
   document.getElementById("q").addEventListener("input", apply);
   document.getElementById("prev").onclick = function () { page--; paint(); };
