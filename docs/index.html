@@ -367,7 +367,8 @@
       category: $("ed-bcat").value.trim()
     };
     if (!auditRetried) {
-      body.last_edited_by = nickOf(AUTH.email);
+      // 库里永远存邮箱（稳定主键），昵称只在显示时翻译，改昵称全站历史同步生效
+      body.last_edited_by = AUTH.email;
       body.last_edited_at = new Date().toISOString();
     }
     $("ed-ok").disabled = true;
