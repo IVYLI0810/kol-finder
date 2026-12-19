@@ -154,6 +154,23 @@
   .modal .hint { font-size:12.5px; color:var(--ink-3); margin:0 0 16px; }
   .fld { margin-bottom:12px; }
   .fld label { display:block; font-size:11.5px; color:var(--ink-3); margin-bottom:5px; }
+  .tip {
+    display:inline-flex; width:14px; height:14px; margin-left:5px; border-radius:50%;
+    background:rgba(48,48,51,.10); color:var(--ink-3); font-size:10px; font-style:normal; line-height:1;
+    align-items:center; justify-content:center; cursor:help; position:relative; vertical-align:1px;
+    transition:background-color .2s var(--ease), color .2s var(--ease);
+  }
+  .tip:hover { background:rgba(48,48,51,.20); color:var(--ink-2); }
+  .tip::after {
+    content:attr(data-tip); position:absolute; left:50%; top:calc(100% + 8px);
+    transform:translateX(-50%) translateY(-4px);
+    background:rgba(48,48,51,.94); color:#fff; font-size:11.5px; line-height:1.6; font-weight:400;
+    padding:7px 11px; border-radius:10px; width:max-content; max-width:250px; white-space:normal;
+    text-align:left; letter-spacing:0; opacity:0; pointer-events:none; z-index:70;
+    transition:opacity .18s var(--ease), transform .18s var(--ease);
+  }
+  .tip:hover::after { opacity:1; transform:translateX(-50%) translateY(0); }
+  h2 .tip { vertical-align:2px; }
   .fld input {
     width:100%; height:40px; padding:0 14px; border:1px solid var(--hair); border-radius:12px;
     background:rgba(255,255,255,.65); font:inherit; font-size:14px; color:var(--ink); outline:none;
@@ -257,8 +274,9 @@
   <div class="stats" id="stats"></div>
 
   <div class="bar">
-    <input id="q" type="search" placeholder="搜名字 / 邮箱 / 垂类" autocomplete="off">
+    <input id="q" type="search" placeholder="搜名字 / 邮箱 / 垂类 / 挖掘人，空格分隔多个词" autocomplete="off">
     <div class="chips" id="chips"></div>
+    <button class="chip" id="q-export">导出 CSV</button>
   </div>
 
   <div class="card" id="list"><div class="state">加载中…</div></div>
@@ -274,8 +292,7 @@
 
 <div class="mask" id="loginmask">
   <div class="modal">
-    <h2>登录</h2>
-    <p class="hint">用团队账号登录后可修改达人状态与资料</p>
+    <h2>登录 <span class="tip" data-tip="用团队账号登录后可修改达人状态与资料">!</span></h2>
     <div class="fld"><label>邮箱</label><input id="li-mail" type="email" autocomplete="username"></div>
     <div class="fld"><label>密码</label><input id="li-pw" type="password" autocomplete="current-password"></div>
     <div class="err" id="li-err"></div>
@@ -288,8 +305,7 @@
 
 <div class="mask" id="editmask">
   <div class="modal">
-    <h2 id="ed-title">编辑达人</h2>
-    <p class="hint">改动会立即写回数据库，并记下你的账号</p>
+    <h2 id="ed-title">编辑达人 <span class="tip" data-tip="改动会立即写回数据库，并记下你的账号">!</span></h2>
     <div class="fld"><label>状态</label><div class="seg" id="ed-seg"></div></div>
     <div class="fld"><label>邮箱</label><input id="ed-mail"></div>
     <div class="fld"><label>内容垂类</label><input id="ed-ccat"></div>
@@ -302,15 +318,23 @@
   </div>
 </div>
 
+<div class="mask" id="setmask">
+  <div class="modal">
+    <h2>个人设置 <span class="tip" data-tip="只存在你这台电脑的浏览器里，不上传任何服务器；换电脑要重填一次">!</span></h2>
+    <div class="fld"><label>YouTube API Key</label><input id="st-key" type="password" placeholder="AIza…" autocomplete="off"></div>
+    <div class="fld"><label>邮件署名</label><input id="st-sender" placeholder="如：알리익스프레스 艾薇"></div>
+    <div class="fld"><label>카카오톡 ID</label><input id="st-kkt" placeholder="如：aliexpress_kr"></div>
+    <div class="acts">
+      <button class="mini" id="st-close">关闭</button>
+      <button class="mini solid" id="st-ok">保存</button>
+    </div>
+  </div>
+</div>
+
 <div class="mask" id="mailmask">
   <div class="modal" style="width:min(600px, calc(100vw - 40px))">
-    <h2>BD 邮件草稿</h2>
-    <p class="hint">纯模板生成，不消耗 AI 额度。正文可以直接改，改完再复制。</p>
-    <div class="mrow2">
-      <div class="fld"><label>收件人邮箱</label><input id="ml-to" placeholder="达人邮箱"></div>
-      <div class="fld"><label>署名（下次自动记住）</label><input id="ml-sender" placeholder="如：알리익스프레스 艾薇"></div>
-    </div>
-    <div class="fld"><label>카카오톡 ID（可选，下次自动记住）</label><input id="ml-kkt" placeholder="如：aliexpress_kr"></div>
+    <h2>BD 邮件草稿 <span class="tip" data-tip="纯模板生成，不消耗 AI 额度；正文可以直接改，改完再复制">!</span></h2>
+    <div class="fld"><label>收件人邮箱</label><input id="ml-to" placeholder="达人邮箱"></div>
     <div class="fld"><label>邮件主题</label><input id="ml-subj"></div>
     <div class="fld"><label>邮件正文</label><textarea id="ml-body" spellcheck="false"></textarea></div>
     <div class="mailacts">
@@ -323,7 +347,6 @@
     <a class="composelink" id="ml-go" href="#" target="_blank" rel="noopener">去阿里邮箱写信 →</a>
     <div class="err" id="ml-err"></div>
     <div class="acts">
-      <button class="mini" id="ml-regen">按上方署名/카톡重新生成</button>
       <button class="mini" id="ml-close">关闭</button>
     </div>
   </div>
@@ -331,16 +354,14 @@
 
 <div class="mask" id="minemask">
   <div class="modal wide">
-    <h2>挖掘新达人</h2>
-    <p class="hint">在你自己的浏览器里直连 YouTube 挖掘，API Key 只存在你这台电脑，不会上传到任何服务器</p>
-    <div class="fld"><label>YouTube API Key</label><input id="mn-key" type="password" placeholder="AIza…" autocomplete="off"></div>
-    <div class="fld"><label>关键词（韩语）</label><input id="mn-kw" placeholder="例：운동화 / 자취방 / 미니백" autocomplete="off"></div>
-    <div class="fld" id="mn-cats"><label>不知道搜什么？点垂类挑现成的词</label><div class="chips" id="mn-catchips"></div><div class="chips" id="mn-kwchips" style="margin-top:6px"></div></div>
+    <h2>挖掘新达人 <span class="tip" data-tip="在你自己的浏览器里直连 YouTube 挖掘；API Key 在右上角「设置」里填一次即可">!</span></h2>
+    <div class="fld"><label>关键词 <span class="tip" data-tip="韩语词，例：운동화 / 자취방 / 미니백；不知道搜什么就点下面垂类挑现成的">!</span></label><input id="mn-kw" placeholder="例：운동화 / 자취방 / 미니백" autocomplete="off"></div>
+    <div class="fld" id="mn-cats"><label>垂类预设词</label><div class="chips" id="mn-catchips"></div><div class="chips" id="mn-kwchips" style="margin-top:6px"></div></div>
     <div class="mrow2">
       <div class="fld"><label>订阅下限</label><input id="mn-min" type="number" value="3000"></div>
       <div class="fld"><label>订阅上限</label><input id="mn-max" type="number" value="50000"></div>
-      <div class="fld"><label>同一关键词翻几页（每页 100 units，结果不重样）</label><input id="mn-pages" type="number" value="2" min="1" max="4"></div>
-      <div class="fld"><label>同族变体数（0=只搜这个词；每个变体多花 100 units）</label><input id="mn-var" type="number" value="0" min="0" max="10"></div>
+      <div class="fld"><label>搜索页数 <span class="tip" data-tip="每页 100 units；翻的是同一个关键词的第 2、3 页，结果不重样。想挖更多就调大">!</span></label><input id="mn-pages" type="number" value="2" min="1" max="4"></div>
+      <div class="fld"><label>同族变体数 <span class="tip" data-tip="0=只搜上面那个词。每个变体多花 100 units，且各变体结果重复多，默认不建议开">!</span></label><input id="mn-var" type="number" value="0" min="0" max="10"></div>
     </div>
     <p class="hint" id="mn-cost" style="margin:2px 0 0"></p>
     <div class="err" id="mn-err"></div>
@@ -407,7 +428,7 @@
     document.body.classList.toggle("logged", !!AUTH);
     var el = $("acct");
     if (AUTH) {
-      el.innerHTML = '<span class="whoami" title="' + esc(AUTH.email) + '">' + esc(nickOf(AUTH.email)) + '</span><button class="mini" id="minebtn">⛏ 挖掘</button><button class="mini" id="logout">退出</button>';
+      el.innerHTML = '<span class="whoami" title="' + esc(AUTH.email) + '">' + esc(nickOf(AUTH.email)) + '</span><button class="mini" id="minebtn">挖掘</button><button class="mini" id="setbtn">设置</button><button class="mini" id="logout">退出</button>';
       $("minebtn").onclick = openMine;
       $("logout").onclick = function () {
         AUTH = null;
@@ -416,7 +437,7 @@
         toast("已退出，回到只读");
       };
     } else {
-      el.innerHTML = '<button class="mini solid" id="login">登录</button>';
+      el.innerHTML = '<button class="mini" id="setbtn">设置</button><button class="mini solid" id="login">登录</button>';
       $("login").onclick = function () {
         $("li-err").textContent = "";
         $("li-pw").value = "";
@@ -424,6 +445,7 @@
         setTimeout(function () { $("li-mail").focus(); }, 60);
       };
     }
+    $("setbtn").onclick = openSet;
   }
   function doLogin() {
     var mail = $("li-mail").value.trim(), pw = $("li-pw").value;
@@ -530,7 +552,7 @@
   }
 
   /* ---------- 读取与渲染 ---------- */
-  var SEL_FULL = "channel_id,channel_name,channel_url,subscribers,score_total,status,category,content_category,discovered_by,emails,last_edited_by,last_edited_at";
+  var SEL_FULL = "channel_id,channel_name,channel_url,subscribers,score_total,status,status_date,added_date,category,content_category,ai_category,ai_content_category,description,discovered_by,emails,last_edited_by,last_edited_at";
   var SEL_BASE = "channel_id,channel_name,channel_url,subscribers,score_total,status,category,content_category,discovered_by,emails";
 
   function load() {
@@ -592,16 +614,45 @@
   }
 
   function apply() {
-    var q = document.getElementById("q").value.trim().toLowerCase();
+    var toks = document.getElementById("q").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     view = rows.filter(function (r) {
       if (status !== "全部" && r.status !== status) return false;
-      if (!q) return true;
-      return ((r.channel_name || "") + " " + (r.emails || "") + " " + (r.category || "") + " " +
-              (r.content_category || "")).toLowerCase().indexOf(q) >= 0;
+      if (!toks.length) return true;
+      var hay = [r.channel_name, r.channel_id, r.emails, r.category, r.content_category,
+                 r.ai_category, r.ai_content_category, r.discovered_by, r.description]
+        .map(function (x) { return x || ""; }).join(" ").toLowerCase();
+      return toks.every(function (t) { return hay.indexOf(t) >= 0; });
     });
     page = 0;
     paint();
   }
+
+  function exportCsv() {
+    if (!view.length) { toast("当前没有可导出的结果"); return; }
+    var cols = [
+      ["channel_name", "频道名"], ["channel_id", "频道ID"], ["channel_url", "链接"],
+      ["emails", "邮箱"], ["content_category", "内容分类"], ["ai_content_category", "AI内容分类"],
+      ["category", "带货分类"], ["ai_category", "AI带货分类"], ["subscribers", "订阅数"],
+      ["score_total", "评分"], ["status", "状态"], ["status_date", "状态日期"],
+      ["added_date", "入库日期"], ["discovered_by", "挖掘人"], ["description", "简介"]
+    ];
+    function cv(v) {
+      if (v == null) return "";
+      if (typeof v === "object") v = JSON.stringify(v);
+      v = String(v);
+      return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+    }
+    var csv = "\ufeff" + [cols.map(function (c) { return cv(c[1]); }).join(",")]
+      .concat(view.map(function (r) { return cols.map(function (c) { return cv(r[c[0]]); }).join(","); }))
+      .join("\r\n");
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    a.download = "网红库_" + new Date().toISOString().slice(0, 10) + ".csv";
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    toast("已导出 " + view.length + " 条（当前筛选结果）");
+  }
+  document.getElementById("q-export").onclick = exportCsv;
 
   function paint() {
     var total = Math.max(1, Math.ceil(view.length / PAGE));
@@ -1388,7 +1439,7 @@
     var st = null;
     try { st = JSON.parse(lsGet("kf_quota_day") || "null"); } catch (e) { st = null; }
     var used = (st && st.date === nowStr().slice(0, 10)) ? st.used : 0;
-    $("mn-cost").textContent = "本次搜索预计约 " + est + " units（验证每个候选约 2-3 units）· 今日已用 " + used + " / " + DAILY_LIMIT;
+    $("mn-cost").textContent = "本次搜索预计约 " + est + " units · 今日已用 " + used + " / " + DAILY_LIMIT;
   }
   function renderCatChips() {
     $("mn-catchips").innerHTML = Object.keys(CATEGORY_KEYWORDS).map(function (c) {
@@ -1399,9 +1450,24 @@
       return '<button class="chip" data-k="' + esc(k) + '">' + esc(k) + "</button>";
     }).join("");
   }
+  function openSet() {
+    $("st-key").value = lsGet("kf_yt_key") || "";
+    $("st-sender").value = lsGet("kf_bd_sender") || "";
+    $("st-kkt").value = lsGet("kf_bd_kkt") || "";
+    $("setmask").classList.add("on");
+  }
+  $("st-ok").onclick = function () {
+    lsSet("kf_yt_key", $("st-key").value.trim());
+    lsSet("kf_bd_sender", $("st-sender").value.trim());
+    lsSet("kf_bd_kkt", $("st-kkt").value.trim());
+    $("setmask").classList.remove("on");
+    toast("已保存到这台电脑");
+  };
+  $("st-close").onclick = function () { $("setmask").classList.remove("on"); };
+  $("setmask").onclick = function () { $("setmask").classList.remove("on"); };
+  $("setmask").querySelector(".modal").onclick = function (ev) { ev.stopPropagation(); };
   function openMine() {
     if (!AUTH) { toast("先登录再挖掘"); return; }
-    $("mn-key").value = lsGet("kf_yt_key") || "";
     $("mn-err").textContent = "";
     renderCatChips();
     updateMineCost();
@@ -1659,15 +1725,13 @@ s + " 드림";
     if (!r) return;
     MAILREC = r;
     $("ml-to").value = (r.emails || []).join(", ");
-    $("ml-sender").value = lsGet("kf_bd_sender") || "";
-    $("ml-kkt").value = lsGet("kf_bd_kkt") || "";
     $("ml-err").textContent = "";
     rebuildMailDraft();
     $("mailmask").classList.add("on");
   }
   function rebuildMailDraft() {
     if (!MAILREC) return;
-    var d = genEmailDraft(MAILREC, $("ml-sender").value.trim(), $("ml-kkt").value.trim());
+    var d = genEmailDraft(MAILREC, (lsGet("kf_bd_sender") || "").trim(), (lsGet("kf_bd_kkt") || "").trim());
     $("ml-subj").value = d.subject;
     $("ml-body").value = d.body;
     updateMailGo();
@@ -1683,12 +1747,6 @@ s + " 드림";
   $("ml-close").onclick = function () { $("mailmask").classList.remove("on"); };
   $("mailmask").onclick = function () { $("mailmask").classList.remove("on"); };
   $("mailmask").querySelector(".modal").onclick = function (ev) { ev.stopPropagation(); };
-  $("ml-regen").onclick = function () {
-    lsSet("kf_bd_sender", $("ml-sender").value.trim());
-    lsSet("kf_bd_kkt", $("ml-kkt").value.trim());
-    rebuildMailDraft();
-    toast("已按新署名重新生成（下次自动记住）");
-  };
   $("ml-copyall").onclick = function () {
     mailCopy("收件人：" + $("ml-to").value.trim() + "\n主题：" + $("ml-subj").value + "\n\n" + $("ml-body").value, "整封邮件");
   };
@@ -1841,11 +1899,14 @@ s + " 드림";
 
   async function runMine() {
     if (MN.running) return;
-    var key = $("mn-key").value.trim(), kw = $("mn-kw").value.trim();
+    var key = (lsGet("kf_yt_key") || "").trim(), kw = $("mn-kw").value.trim();
     $("mn-err").textContent = "";
-    if (!key) { $("mn-err").textContent = "先填 YouTube API Key"; return; }
+    if (!key) {
+      $("mn-err").textContent = "还没填 YouTube API Key，已帮你打开「设置」，填一次以后不用管";
+      openSet();
+      return;
+    }
     if (!kw) { $("mn-err").textContent = "填一个韩语关键词再开跑"; return; }
-    lsSet("kf_yt_key", key);
     MN.running = true; MN.S = { stop: false }; MN.results = [];
     $("mn-log").innerHTML = ""; $("mn-log").classList.add("on");
     $("mn-res").innerHTML = "";
@@ -1917,7 +1978,7 @@ s + " 드림";
   $("ed-ok").onclick = function () { saveEdit(false, false); };
   $("ed-cancel").onclick = function () { $("editmask").classList.remove("on"); };
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape") { $("loginmask").classList.remove("on"); $("editmask").classList.remove("on"); $("mailmask").classList.remove("on"); if (MN.running) MN.S.stop = true; $("minemask").classList.remove("on"); }
+    if (e.key === "Escape") { $("loginmask").classList.remove("on"); $("editmask").classList.remove("on"); $("mailmask").classList.remove("on"); $("setmask").classList.remove("on"); if (MN.running) MN.S.stop = true; $("minemask").classList.remove("on"); }
   });
   document.getElementById("q").addEventListener("input", apply);
   document.getElementById("prev").onclick = function () { page--; paint(); };
