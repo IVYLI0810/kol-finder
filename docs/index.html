@@ -185,6 +185,7 @@
   .mname a { font-size:14px; font-weight:600; color:var(--ink); text-decoration:none; }
   .mname a:hover { color:var(--accent); }
   .flag { font-size:10.5px; color:var(--warn); margin-top:3px; }
+  .flag.ai { color:var(--accent-dk); }
   .msave { display:flex; gap:6px; align-items:center; }
   .msave .mini { height:28px; padding:0 12px; font-size:12px; }
   .done { font-size:12px; color:var(--ok); white-space:nowrap; }
@@ -1263,13 +1264,13 @@
     return {
       channel_id: rec.channel_id || "", channel_name: rec.channel_name || "",
       channel_url: rec.channel_url || "", about_url: rec.about_url || "",
-      category: rec.category || "", content_category: rec.content_category || "",
+      category: rec.ai_category || rec.category || "", content_category: rec.ai_content_category || rec.content_category || "",
       subscribers: rec.subscribers || 0, avg_views_30d: rec.avg_views_30d || 0,
       view_sub_ratio: rec.view_sub_ratio || 0, last_upload: rec.last_upload || "",
       score_total: (rec.scores || {}).total || 0,
       score_detail: JSON.stringify({
-        scores: rec.scores || {}, ai_category: "", ai_content_category: "",
-        ai_relevance: "", ai_tags: [], ai_analyzed: false
+        scores: rec.scores || {}, ai_category: rec.ai_category || "", ai_content_category: rec.ai_content_category || "",
+        ai_relevance: rec.ai_relevance == null ? "" : rec.ai_relevance, ai_tags: rec.ai_tags || [], ai_analyzed: !!rec.ai_analyzed
       }),
       emails: (rec.emails || []).join(", "),
       has_commercial: !!ch.has_commercial,
@@ -1285,7 +1286,7 @@
   /*==MINING-END==*/
 
   /* ---------- 挖掘面板 UI ---------- */
-  var MN = { results: [], running: false, S: { stop: false }, cat: "" };
+  var MN = { results: [], running: false, S: { stop: false }, cat: "", aiRunning: false };
 
   function mineCfg() {
     var cfg = Object.assign({}, MINING_DEFAULTS);
@@ -1344,18 +1345,26 @@
     var el = $("mn-res");
     if (!MN.results.length) return;
     var unsaved = MN.results.filter(function (r) { return !r._saved; }).length;
+    var pending = MN.results.filter(function (r) { return !r.ai_analyzed; }).length;
+    var aiBtn = pending
+      ? '<button class="mini" id="mn-ai"' + (MN.aiRunning ? " disabled" : "") + ">" + (MN.aiRunning ? "AI 判定中…" : "🤖 AI 判垂类（" + pending + "）") + "</button>"
+      : '<span class="done">AI 已判 ✓</span>';
     el.innerHTML =
       '<div class="mitem head"><span>频道</span><span>订阅</span><span>30天</span><span>播/订比</span><span>评分</span><span>邮箱</span><span>' +
-      (unsaved ? '<button class="mini" id="mn-saveall">全部入库（' + unsaved + '）</button>' : "") + "</span></div>" +
+      aiBtn + (unsaved ? ' <button class="mini" id="mn-saveall">全部入库（' + unsaved + '）</button>' : "") + "</span></div>" +
       MN.results.map(function (r, i) {
         var s = r.scores || {};
         var low = (s.total || 0) < MINING_DEFAULTS.score_threshold;
         var flags = (r.gate_flags || []).map(function (f) { return '<div class="flag">⚠ ' + esc(f) + "</div>"; }).join("");
+        var ai = r.ai_analyzed
+          ? '<div class="flag ai">🤖 ' + esc(r.ai_content_category) + " → " + esc(r.ai_category) + " · 相关度 " + r.ai_relevance +
+            ((r.ai_tags || []).length ? " · " + esc((r.ai_tags || []).join("/")) : "") + "</div>"
+          : "";
         var op = r._saved
           ? '<span class="done">' + (r._saved === "revived" ? "已复活入库 ✓" : r._saved === "dup" ? "已在库中" : "已入库 ✓") + "</span>"
           : (r._saving ? '<span class="done">入库中…</span>' : '<button class="mini solid" data-i="' + i + '">入库</button>');
         return '<div class="mitem' + (low ? " dim" : "") + '">' +
-          '<div class="mname"><a href="' + esc(r.channel_url || "#") + '" target="_blank" rel="noopener">' + esc(r.channel_name) + "</a>" + flags + "</div>" +
+          '<div class="mname"><a href="' + esc(r.channel_url || "#") + '" target="_blank" rel="noopener">' + esc(r.channel_name) + "</a>" + flags + ai + "</div>" +
           '<div class="num">' + (r.subscribers || 0).toLocaleString() + "</div>" +
           '<div class="num">' + (r.recent_video_count_30d || 0) + " 条</div>" +
           '<div class="num">' + (r.view_sub_ratio || 0) + "%</div>" +
@@ -1364,6 +1373,57 @@
           '<div class="msave">' + op + "</div>" +
         "</div>";
       }).join("");
+  }
+
+  async function aiClassifyAll() {
+    if (MN.aiRunning) return;
+    var todo = [];
+    MN.results.forEach(function (r, i) { if (!r.ai_analyzed && !r._saved) todo.push(i); });
+    if (!todo.length) { toast("没有待判定的结果"); return; }
+    MN.aiRunning = true; renderMineResults();
+    say("AI 判垂类：发送 " + todo.length + " 个频道给判定函数…");
+    var channels = todo.map(function (i) {
+      var r = MN.results[i];
+      return {
+        channel_name: r.channel_name || "", description: r.description || "",
+        recent_titles: r.recent_titles || [], recent_tags: r.recent_tags || [],
+        recent_descriptions: r.recent_descriptions || [],
+        yt_category: r.yt_category || "", yt_video_categories: r.yt_video_categories || ""
+      };
+    });
+    function post() {
+      return fetch(URL + "/functions/v1/ai-classify", {
+        method: "POST",
+        headers: Object.assign(authHeaders(), { "Content-Type": "application/json" }),
+        body: JSON.stringify({ channels: channels })
+      });
+    }
+    try {
+      var r = await post();
+      if (r.status === 401) { var ok = await tryRefresh(); if (ok) r = await post(); }
+      var d = await r.json().catch(function () { return null; });
+      if (!r.ok) {
+        say("AI 判定失败：HTTP " + r.status + (d && d.error ? "（" + d.error + "）" : "") + (r.status === 404 ? " · 函数还没部署，或名字不是 ai-classify" : ""));
+        return;
+      }
+      var cfg = mineCfg();
+      (d.results || []).forEach(function (res, j) {
+        var rec = MN.results[todo[j]];
+        if (!rec || !res) return;
+        rec.ai_analyzed = !!res.ai_analyzed;
+        rec.ai_content_category = res.ai_content_category || "";
+        rec.ai_category = res.ai_category || "";
+        rec.ai_relevance = res.ai_relevance == null ? 50 : res.ai_relevance;
+        rec.ai_tags = res.ai_tags || [];
+        rec.scores = scoreChannel(rec, cfg);
+      });
+      MN.results.sort(function (a, b) { return (b.scores || {}).total - (a.scores || {}).total; });
+      say(d.note || ("AI 判定完成：成功 " + d.ok + " 个，评分已按相关度重排"));
+    } catch (e) {
+      say("AI 判定出错：" + (e.message || e));
+    } finally {
+      MN.aiRunning = false; renderMineResults();
+    }
   }
 
   async function insertInfluencer(rec) {
@@ -1481,6 +1541,8 @@
     updateMineCost();
   };
   $("mn-res").onclick = async function (ev) {
+    var aib = ev.target.closest("#mn-ai");
+    if (aib) { await aiClassifyAll(); return; }
     var all = ev.target.closest("#mn-saveall");
     if (all) {
       all.disabled = true;
