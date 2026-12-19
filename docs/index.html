@@ -143,12 +143,22 @@
   .mask.on { display:flex; }
   #mailmask { z-index:56; }
   .modal {
+    position:relative;
     width:min(430px, calc(100vw - 40px)); max-height:calc(100vh - 60px); overflow:auto;
     background:rgba(255,255,255,.82); border:1px solid var(--glass-hi);
     backdrop-filter:blur(24px); -webkit-backdrop-filter:blur(24px);
     border-radius:24px; box-shadow:var(--shadow-m);
     padding:26px 26px 22px; animation:pop .3s var(--ease);
   }
+  .mx {
+    position:absolute; top:16px; right:16px; width:30px; height:30px; border-radius:50%;
+    border:none; background:rgba(48,48,51,.08); color:var(--ink-2); cursor:pointer;
+    display:flex; align-items:center; justify-content:center; padding:0;
+    transition:background-color .2s var(--ease), color .2s var(--ease), transform .2s var(--ease);
+  }
+  .mx:hover { background:rgba(48,48,51,.16); color:var(--ink); transform:scale(1.08); }
+  .mx:active { transform:scale(.94); }
+  .mx svg { width:12px; height:12px; }
   @keyframes pop { from { opacity:0; transform:scale(.96) translateY(10px); } }
   .modal h2 { font-family:var(--font-d); font-size:19px; font-weight:600; margin:0 0 4px; letter-spacing:-.02em; }
   .modal .hint { font-size:12.5px; color:var(--ink-3); margin:0 0 16px; }
@@ -470,7 +480,7 @@
     <div class="fld"><label>密码</label><input id="li-pw" type="password" autocomplete="current-password"></div>
     <div class="err" id="li-err"></div>
     <div class="acts">
-      <button class="mini" id="li-cancel">取消</button>
+      <button class="mx" id="li-cancel" title="关闭"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
       <button class="mini solid" id="li-ok">登录</button>
     </div>
   </div>
@@ -485,7 +495,7 @@
     <div class="fld"><label>商业垂类</label><input id="ed-bcat"></div>
     <div class="err" id="ed-err"></div>
     <div class="acts">
-      <button class="mini" id="ed-cancel">取消</button>
+      <button class="mx" id="ed-cancel" title="关闭"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
       <button class="mini solid" id="ed-ok">保存</button>
     </div>
   </div>
@@ -495,9 +505,7 @@
   <div class="modal" style="width:min(640px, calc(100vw - 40px))">
     <h2>洗库体检 <span class="tip" data-tip="扫描全库：重复记录、缺邮箱/垂类/状态、超过90天没动静的「新发现」；删除前建议先导出一份 CSV 备份">!</span></h2>
     <div id="hc-body"><div class="state">扫描中…</div></div>
-    <div class="acts">
-      <button class="mini" id="hc-close">关闭</button>
-    </div>
+    <button class="mx" id="hc-close" title="关闭"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
   </div>
 </div>
 
@@ -505,9 +513,7 @@
   <div class="modal" style="width:min(560px, calc(100vw - 40px))">
     <div id="det-body"></div>
     <div class="acts" id="det-acts" style="margin-top:14px"></div>
-    <div class="acts">
-      <button class="mini" id="det-close">关闭</button>
-    </div>
+    <button class="mx" id="det-close" title="关闭"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
   </div>
 </div>
 
@@ -526,9 +532,7 @@
     </div>
     <a class="composelink" id="ml-go" href="#" target="_blank" rel="noopener">去阿里邮箱写信 →</a>
     <div class="err" id="ml-err"></div>
-    <div class="acts">
-      <button class="mini" id="ml-close">关闭</button>
-    </div>
+    <button class="mx" id="ml-close" title="关闭"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
   </div>
 </div>
 
