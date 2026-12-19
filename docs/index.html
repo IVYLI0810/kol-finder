@@ -245,6 +245,22 @@
   var STATUS_LIST = ["新发现", "已发邮件", "已引入", "已拒绝", "已淘汰"];
   var STATUS_CLS = { "新发现":"s-new", "已发邮件":"s-mail", "已引入":"s-in", "已拒绝":"s-no", "已淘汰":"s-out" };
 
+  // 登录邮箱 → 对接人昵称；表没建/读不到时退回邮箱前缀，页面不报错
+  var NICKS = {};
+  function nickOf(mail) {
+    if (!mail) return "";
+    return NICKS[mail] || String(mail).split("@")[0];
+  }
+  function loadNicks() {
+    return fetch(URL + "/rest/v1/team_accounts?select=email,nick",
+                 { headers: { apikey: KEY, Authorization: "Bearer " + KEY } })
+      .then(function (r) { return r.ok ? r.json() : []; })
+      .then(function (d) {
+        (d || []).forEach(function (x) { if (x && x.email) NICKS[x.email] = x.nick || x.email; });
+      })
+      .catch(function () {});
+  }
+
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
       return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c];
@@ -267,7 +283,7 @@
     document.body.classList.toggle("logged", !!AUTH);
     var el = $("acct");
     if (AUTH) {
-      el.innerHTML = '<span class="whoami">' + esc(AUTH.email) + '</span><button class="mini" id="logout">退出</button>';
+      el.innerHTML = '<span class="whoami" title="' + esc(AUTH.email) + '">' + esc(nickOf(AUTH.email)) + '</span><button class="mini" id="logout">退出</button>';
       $("logout").onclick = function () {
         AUTH = null;
         localStorage.removeItem("kf_auth");
@@ -300,7 +316,7 @@
         localStorage.setItem("kf_auth", JSON.stringify(AUTH));
         $("loginmask").classList.remove("on");
         renderAcct(); paint();
-        toast("已登录 " + AUTH.email);
+        toast("已登录 " + nickOf(AUTH.email));
       })
       .catch(function (e) { $("li-ok").disabled = false; $("li-err").textContent = "网络错误：" + e.message; });
   }
@@ -351,7 +367,7 @@
       category: $("ed-bcat").value.trim()
     };
     if (!auditRetried) {
-      body.last_edited_by = AUTH.email;
+      body.last_edited_by = nickOf(AUTH.email);
       body.last_edited_at = new Date().toISOString();
     }
     $("ed-ok").disabled = true;
@@ -472,7 +488,7 @@
         '<div class="row head"><span>频道 / 邮箱</span><span>垂类</span><span>订阅</span><span>评分</span><span>状态</span><span>挖掘人</span></div>' +
         slice.map(function (r, i) {
           var ed = r.last_edited_by
-            ? '<div class="edited">✎ ' + esc(r.last_edited_by) + (r.last_edited_at ? " · " + esc(String(r.last_edited_at).slice(5, 10)) : "") + "</div>" : "";
+            ? '<div class="edited">✎ ' + esc(nickOf(r.last_edited_by)) + (r.last_edited_at ? " · " + esc(String(r.last_edited_at).slice(5, 10)) : "") + "</div>" : "";
           return '<div class="row" style="animation-delay:' + Math.min(i * 14, 320) + 'ms">' +
             '<div class="name"><a href="' + esc(r.channel_url || "#") + '" target="_blank" rel="noopener">' + esc(r.channel_name) + "</a>" +
               '<div class="mail">📧 ' + esc(r.emails || "未公开") + "</div></div>" +
@@ -510,6 +526,10 @@
   document.getElementById("prev").onclick = function () { page--; paint(); };
   document.getElementById("next").onclick = function () { page++; paint(); };
   renderAcct();
+  loadNicks().then(function () {
+    renderAcct();
+    if (view.length) paint();
+  });
   load();
 })();
 </script>
