@@ -330,6 +330,33 @@
   .det-sec { font-size:12px; color:var(--ink-3); margin:12px 0 6px; }
   .det-desc { font-size:12.5px; color:var(--ink-2); background:rgba(255,255,255,.5); border:1px solid var(--hair-soft); border-radius:12px; padding:9px 12px; max-height:96px; overflow:auto; white-space:pre-wrap; }
   .det-collab { font-size:12.5px; color:var(--ink-2); line-height:1.9; }
+
+  /* ---------- 批量操作 ---------- */
+  .ck {
+    width:20px; height:20px; border-radius:50%; flex:none; padding:0;
+    border:1.5px solid rgba(48,48,51,.25); background:rgba(255,255,255,.85);
+    color:transparent; font-size:11px; line-height:1; cursor:pointer;
+    display:flex; align-items:center; justify-content:center;
+    transition:background-color .2s var(--ease), color .2s var(--ease);
+  }
+  .ck:hover { border-color:var(--ink); }
+  .cap.sel { border-color:var(--peri); box-shadow:0 0 0 3px rgba(203,185,232,.4); }
+  .cap.sel .ck { background:var(--ink); border-color:var(--ink); color:#fff; }
+  .mini.danger { color:#b3453c; border-color:rgba(179,69,60,.35); }
+  .bbar {
+    position:fixed; left:50%; bottom:22px; z-index:45;
+    display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:center;
+    background:var(--glass); border:1px solid var(--glass-hi); border-radius:980px;
+    backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
+    padding:9px 14px; box-shadow:var(--shadow-m);
+    transform:translateX(-50%) translateY(90px); opacity:0; pointer-events:none;
+    transition:transform .35s var(--ease), opacity .35s var(--ease);
+    max-width:calc(100vw - 32px);
+  }
+  .bbar.on { transform:translateX(-50%) translateY(0); opacity:1; pointer-events:auto; }
+  .bbar #bb-n { font-size:13px; font-weight:600; margin-right:2px; }
+  .bbar .chips { display:none; gap:6px; }
+  .bbar .chips.on { display:flex; }
   .pend summary:hover { color:var(--peri-ink); }
   .mailacts { display:flex; gap:8px; flex-wrap:wrap; margin-top:4px; }
   .composelink { display:inline-block; margin-top:12px; font-size:13px; color:var(--peri-ink); }
@@ -503,6 +530,15 @@
       <button class="mini" id="ml-close">关闭</button>
     </div>
   </div>
+</div>
+
+<div class="bbar" id="bbar">
+  <span id="bb-n"></span>
+  <button class="mini" id="bb-status">改状态</button>
+  <span class="chips" id="bb-chips"></span>
+  <button class="mini danger" id="bb-out">淘汰</button>
+  <button class="mini" id="bb-mail">复制邮箱</button>
+  <button class="mini" id="bb-clear">取消选择</button>
 </div>
 
 <div class="toast" id="toast"></div>
@@ -970,6 +1006,55 @@
   $("detmask").onclick = function () { $("detmask").classList.remove("on"); };
   $("detmask").querySelector(".modal").onclick = function (ev) { ev.stopPropagation(); };
 
+  /* ---------- 批量操作 ---------- */
+  var SEL = {};
+  function updateBB() {
+    var n = Object.keys(SEL).length;
+    $("bb-n").textContent = n ? "已选 " + n + " 人" : "";
+    $("bbar").classList.toggle("on", n > 0);
+    if (!n) $("bb-chips").classList.remove("on");
+  }
+  async function batchPatch(st) {
+    if (!AUTH) { toast("操作需要登录"); return; }
+    var ids = Object.keys(SEL);
+    if (!ids.length) return;
+    var okN = 0, failN = 0;
+    for (var i = 0; i < ids.length; i++) {
+      try { await patchRow(ids[i], { status: st, status_date: nowStr() }); okN++; }
+      catch (e) { failN++; }
+    }
+    SEL = {};
+    renderStats(); apply(); updateBB();
+    toast("已把 " + okN + " 人改为「" + st + "」" + (failN ? "，" + failN + " 人失败" : ""));
+  }
+  $("bb-chips").innerHTML = STATUS_LIST.map(function (s) {
+    return '<button class="chip" data-bs="' + s + '">' + s + "</button>";
+  }).join("");
+  $("bb-status").onclick = function () { $("bb-chips").classList.toggle("on"); };
+  $("bb-chips").onclick = function (ev) {
+    var b = ev.target.closest("[data-bs]");
+    if (b) batchPatch(b.dataset.bs);
+  };
+  $("bb-out").onclick = function () {
+    var n = Object.keys(SEL).length;
+    if (!n) return;
+    if (!confirm("淘汰选中的 " + n + " 人？")) return;
+    batchPatch("已淘汰");
+  };
+  $("bb-mail").onclick = function () {
+    var mails = {};
+    Object.keys(SEL).forEach(function (cid) {
+      var r = rowOf(cid);
+      if (!r) return;
+      splitMails(r.emails).forEach(function (m) { mails[m.toLowerCase()] = m; });
+    });
+    var list = Object.keys(mails).map(function (k) { return mails[k]; });
+    if (!list.length) { toast("选中的达人没有公开邮箱"); return; }
+    copyText(list.join(", ")).then(function () { toast("已复制 " + list.length + " 个邮箱"); },
+      function (e) { toast("复制失败：" + e.message); });
+  };
+  $("bb-clear").onclick = function () { SEL = {}; updateBB(); paint(); };
+
   var AVA = {};
   try { AVA = JSON.parse(lsGet("kf_avatars") || "{}"); } catch (e) { AVA = {}; }
   var AVA_BUSY = false;
@@ -1019,13 +1104,21 @@
     if (!slice.length) { el.innerHTML = '<div class="state">没有匹配的达人</div>'; }
     else {
       el.innerHTML = '<div class="caps">' + slice.map(function (r, i) {
-        return '<div class="cap' + (r.status === "已引入" ? " glow" : "") + '" data-cid="' + esc(r.channel_id) + '" style="animation-delay:' + Math.min(i * 12, 300) + 'ms">' +
+        return '<div class="cap' + (r.status === "已引入" ? " glow" : "") + (SEL[r.channel_id] ? " sel" : "") + '" data-cid="' + esc(r.channel_id) + '" style="animation-delay:' + Math.min(i * 12, 300) + 'ms">' +
+          '<button class="ck" data-ck="' + esc(r.channel_id) + '" title="选中">✓</button>' +
           avaHtml(r) +
           '<div class="cap-body"><div class="cap-name">' + esc(r.channel_name || "(无名)") + "</div>" +
           '<div class="cap-cat">' + esc(r.content_category || r.ai_content_category || "无垂类") + "</div></div>" +
           '<div class="cap-sub">' + fmtSubs(r.subscribers) + "</div></div>";
       }).join("") + "</div>";
       el.onclick = function (ev) {
+        var ck = ev.target.closest(".ck");
+        if (ck) {
+          var cid0 = ck.dataset.ck;
+          if (SEL[cid0]) delete SEL[cid0]; else SEL[cid0] = true;
+          updateBB(); paint();
+          return;
+        }
         var c = ev.target.closest(".cap");
         if (!c) return;
         var r = rowOf(c.dataset.cid);
