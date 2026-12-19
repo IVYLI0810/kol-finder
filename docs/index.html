@@ -300,6 +300,36 @@
     padding:22px 24px; max-width:560px; box-shadow:var(--shadow-s);
   }
   .mn-sum { font-size:12px; color:var(--ink-3); margin:2px 0 10px; }
+
+  /* ---------- 达人胶囊 ---------- */
+  .caps { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:12px; padding:16px; }
+  .cap {
+    display:flex; align-items:center; gap:11px; padding:9px 18px 9px 9px;
+    border-radius:980px; background:var(--surface); border:1px solid var(--hair);
+    cursor:pointer; transition:transform .25s var(--ease), box-shadow .25s var(--ease);
+    animation:rowin .38s var(--ease) both;
+  }
+  .cap:hover { transform:translateY(-2px); box-shadow:var(--shadow-s); }
+  .cap.glow {
+    border-color:rgba(154,178,64,.5);
+    box-shadow:0 0 0 3px rgba(215,235,158,.5), 0 0 16px rgba(215,235,158,.75);
+  }
+  .ava { width:40px; height:40px; border-radius:50%; object-fit:cover; flex:none; background:rgba(48,48,51,.08); }
+  .ava.lf { display:flex; align-items:center; justify-content:center; color:#fff; font-size:16px; font-weight:600; }
+  .cap-body { flex:1; min-width:0; }
+  .cap-name { font-size:14px; font-weight:600; letter-spacing:-.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .cap-cat { font-size:11px; color:var(--ink-3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .cap-sub { font-size:12.5px; font-weight:600; color:var(--ink-2); font-variant-numeric:tabular-nums; flex:none; }
+  .det-head { display:flex; align-items:center; gap:14px; margin-bottom:14px; }
+  .det-head .ava { width:56px; height:56px; font-size:22px; }
+  .det-head a { font-size:18px; font-weight:650; color:var(--ink); text-decoration:none; letter-spacing:-.02em; }
+  .det-head a:hover { color:var(--peri-ink); }
+  .det-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px 18px; margin:12px 0; }
+  .det-grid div { font-size:12.5px; color:var(--ink-2); }
+  .det-grid b { color:var(--ink); font-weight:600; }
+  .det-sec { font-size:12px; color:var(--ink-3); margin:12px 0 6px; }
+  .det-desc { font-size:12.5px; color:var(--ink-2); background:rgba(255,255,255,.5); border:1px solid var(--hair-soft); border-radius:12px; padding:9px 12px; max-height:96px; overflow:auto; white-space:pre-wrap; }
+  .det-collab { font-size:12.5px; color:var(--ink-2); line-height:1.9; }
   .pend summary:hover { color:var(--peri-ink); }
   .mailacts { display:flex; gap:8px; flex-wrap:wrap; margin-top:4px; }
   .composelink { display:inline-block; margin-top:12px; font-size:13px; color:var(--peri-ink); }
@@ -440,6 +470,16 @@
     <div id="hc-body"><div class="state">扫描中…</div></div>
     <div class="acts">
       <button class="mini" id="hc-close">关闭</button>
+    </div>
+  </div>
+</div>
+
+<div class="mask" id="detmask">
+  <div class="modal" style="width:min(560px, calc(100vw - 40px))">
+    <div id="det-body"></div>
+    <div class="acts" id="det-acts" style="margin-top:14px"></div>
+    <div class="acts">
+      <button class="mini" id="det-close">关闭</button>
     </div>
   </div>
 </div>
@@ -856,6 +896,121 @@
   $("healthmask").onclick = function () { $("healthmask").classList.remove("on"); };
   $("healthmask").querySelector(".modal").onclick = function (ev) { ev.stopPropagation(); };
 
+  /* ---------- 达人详情胶囊弹窗 ---------- */
+  var DETREC = null;
+  function openDet(r) {
+    DETREC = r;
+    var cat = r.content_category || r.ai_content_category || "—";
+    var biz = r.category || r.ai_category || "—";
+    $("det-body").innerHTML =
+      '<div class="det-head">' + avaHtml(r) +
+      '<div><a href="' + esc(r.channel_url || "#") + '" target="_blank" rel="noopener">' + esc(r.channel_name || "(无名)") + "</a>" +
+      '<div style="margin-top:5px"><span class="pill ' + (STATUS_CLS[r.status] || "s-out") + '">' + esc(r.status || "—") + "</span></div></div></div>" +
+      '<div class="det-grid">' +
+      "<div>粉丝 <b>" + (r.subscribers || 0).toLocaleString() + "</b></div>" +
+      "<div>评分 <b>" + esc(r.score_total == null ? "-" : r.score_total) + "</b></div>" +
+      "<div>内容垂类 <b>" + esc(cat) + "</b></div>" +
+      "<div>带货垂类 <b>" + esc(biz) + "</b></div>" +
+      "<div>状态日期 <b>" + esc(String(r.status_date || "—").slice(0, 10)) + "</b></div>" +
+      "<div>入库日期 <b>" + esc(String(r.added_date || "—").slice(0, 10)) + "</b></div>" +
+      "<div>挖掘人 <b>" + esc(r.discovered_by || "—") + "</b></div>" +
+      "<div>最后编辑 <b>" + esc(nickOf(r.last_edited_by) || "—") + (r.last_edited_at ? " · " + esc(String(r.last_edited_at).slice(5, 10)) : "") + "</b></div>" +
+      "</div>" +
+      '<div class="det-sec">邮箱</div><div class="det-desc" style="max-height:none;white-space:normal;word-break:break-all">' + esc(r.emails || "未公开") + "</div>" +
+      (r.description ? '<div class="det-sec">简介</div><div class="det-desc">' + esc(r.description) + "</div>" : "") +
+      '<div class="det-sec">YTS 合作历史</div><div class="det-collab" id="det-collab">读取中…</div>';
+    var acts = [];
+    if (r.emails) acts.push('<button class="mini solid" data-dact="mail">生成BD邮件</button>');
+    acts.push('<button class="mini" data-dact="edit">编辑</button>');
+    if (r.status === "已引入") acts.push('<button class="mini" data-dact="re">复投</button>');
+    if (r.status !== "已淘汰" && r.status !== "已拒绝") acts.push('<button class="mini" data-dact="out">淘汰</button>');
+    $("det-acts").innerHTML = acts.join("");
+    $("detmask").classList.add("on");
+    loadCollabs(r.channel_id);
+  }
+  async function loadCollabs(cid) {
+    var el = $("det-collab");
+    try {
+      var r = await fetch(URL + "/rest/v1/collabs?channel_id=eq." + encodeURIComponent(cid) + "&deleted=eq.false&order=plan_month.desc",
+        { headers: { apikey: KEY } });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      var d = await r.json();
+      el.innerHTML = d.length
+        ? d.map(function (c) { return esc(c.plan_month || "—") + " · " + esc(c.stage || c.status || "履约中") + (c.recruiter ? " · " + esc(nickOf(c.recruiter)) : ""); }).join("<br>")
+        : "无合作记录";
+    } catch (e) { el.textContent = "读不到合作记录"; }
+  }
+  $("det-acts").onclick = async function (ev) {
+    var b = ev.target.closest("[data-dact]");
+    if (!b || !DETREC) return;
+    var a = b.dataset.dact, r = DETREC;
+    if (a === "mail") { openMailRec(r); return; }
+    if (a === "edit") { openEdit(r); return; }
+    if (!AUTH) { toast("操作需要登录"); return; }
+    if (a === "re") {
+      if (!confirm("复投「" + r.channel_name + "」？状态会改回「新发现」重新进入流转。")) return;
+      try {
+        await patchRow(r.channel_id, { status: "新发现", status_date: nowStr() });
+        toast("已复投：" + r.channel_name);
+        renderStats(); apply();
+        openDet(rowOf(r.channel_id) || r);
+      } catch (e) { toast("复投失败：" + e.message); }
+    }
+    if (a === "out") {
+      if (!confirm("淘汰「" + r.channel_name + "」？")) return;
+      try {
+        await patchRow(r.channel_id, { status: "已淘汰", status_date: nowStr() });
+        toast("已淘汰：" + r.channel_name);
+        renderStats(); apply();
+        openDet(rowOf(r.channel_id) || r);
+      } catch (e) { toast("淘汰失败：" + e.message); }
+    }
+  };
+  $("det-close").onclick = function () { $("detmask").classList.remove("on"); };
+  $("detmask").onclick = function () { $("detmask").classList.remove("on"); };
+  $("detmask").querySelector(".modal").onclick = function (ev) { ev.stopPropagation(); };
+
+  var AVA = {};
+  try { AVA = JSON.parse(lsGet("kf_avatars") || "{}"); } catch (e) { AVA = {}; }
+  var AVA_BUSY = false;
+  function fmtSubs(n) {
+    n = n || 0;
+    if (n >= 1e8) return (n / 1e8).toFixed(1) + " 亿";
+    if (n >= 1e4) return (n / 1e4).toFixed(1) + " 万";
+    return String(n);
+  }
+  function avaHtml(r) {
+    var u = AVA[r.channel_id];
+    if (u) return '<img class="ava" src="' + esc(u) + '" alt="" loading="lazy">';
+    var name = r.channel_name || "?", h = 0;
+    for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 360;
+    return '<span class="ava lf" style="background:hsl(' + h + ',42%,60%)">' + esc(name.slice(0, 1)) + "</span>";
+  }
+  async function ensureAvatars(ids) {
+    var key = (lsGet("kf_yt_key") || "").trim();
+    var miss = ids.filter(function (id) { return id && !(id in AVA); });
+    if (!miss.length || !key || AVA_BUSY) return;
+    AVA_BUSY = true;
+    var added = 0;
+    for (var i = 0; i < miss.length && i < 100; i += 50) {
+      var chunk = miss.slice(i, i + 50);
+      try {
+        var r = await fetch(YT_BASE + "/channels?part=snippet&id=" + encodeURIComponent(chunk.join(",")) + "&key=" + encodeURIComponent(key));
+        if (!r.ok) break;
+        var d = await r.json();
+        (d.items || []).forEach(function (it) {
+          var t = it.snippet && it.snippet.thumbnails && it.snippet.thumbnails.default;
+          AVA[it.id] = (t && t.url) || "";
+          added++;
+        });
+        chunk.forEach(function (id) { if (!(id in AVA)) { AVA[id] = ""; added++; } });
+      } catch (e) { break; }
+    }
+    lsSet("kf_avatars", JSON.stringify(AVA));
+    AVA_BUSY = false;
+    if (added) paint();
+  }
+
   function paint() {
     var total = Math.max(1, Math.ceil(view.length / PAGE));
     if (page > total - 1) page = total - 1;
@@ -863,29 +1018,20 @@
     var el = document.getElementById("list");
     if (!slice.length) { el.innerHTML = '<div class="state">没有匹配的达人</div>'; }
     else {
-      el.innerHTML =
-        '<div class="row head"><span>频道 / 邮箱</span><span>垂类</span><span>订阅</span><span>评分</span><span>状态</span><span>挖掘人</span></div>' +
-        slice.map(function (r, i) {
-          var ed = r.last_edited_by
-            ? '<div class="edited">' + esc(nickOf(r.last_edited_by)) + (r.last_edited_at ? " · " + esc(String(r.last_edited_at).slice(5, 10)) : "") + "</div>" : "";
-          return '<div class="row" style="animation-delay:' + Math.min(i * 14, 320) + 'ms">' +
-            '<div class="name"><a href="' + esc(r.channel_url || "#") + '" target="_blank" rel="noopener">' + esc(r.channel_name) + "</a>" +
-              '<div class="mail">' + esc(r.emails || "未公开") + "</div></div>" +
-            '<div class="cats"><span class="tag">' + esc(r.content_category || "—") + '</span><span class="tag biz">' + esc(r.category || "—") + "</span></div>" +
-            '<div class="num">' + (r.subscribers || 0).toLocaleString() + "</div>" +
-            '<div class="score"><span class="scoreb">' + esc(r.score_total == null ? "-" : r.score_total) + "</span></div>" +
-            '<div><span class="pill ' + (STATUS_CLS[r.status] || "s-out") + '">' + esc(r.status || "—") + "</span>" + ed + "</div>" +
-            '<div class="who">' + esc(r.discovered_by || "—") + "</div>" +
-            '<button class="editbtn" data-cid="' + esc(r.channel_id) + '" title="编辑">✎</button>' +
-          "</div>";
-        }).join("");
+      el.innerHTML = '<div class="caps">' + slice.map(function (r, i) {
+        return '<div class="cap' + (r.status === "已引入" ? " glow" : "") + '" data-cid="' + esc(r.channel_id) + '" style="animation-delay:' + Math.min(i * 12, 300) + 'ms">' +
+          avaHtml(r) +
+          '<div class="cap-body"><div class="cap-name">' + esc(r.channel_name || "(无名)") + "</div>" +
+          '<div class="cap-cat">' + esc(r.content_category || r.ai_content_category || "无垂类") + "</div></div>" +
+          '<div class="cap-sub">' + fmtSubs(r.subscribers) + "</div></div>";
+      }).join("") + "</div>";
       el.onclick = function (ev) {
-        var b = ev.target.closest(".editbtn");
-        if (!b) return;
-        var r = null;
-        for (var i = 0; i < view.length; i++) { if (view[i].channel_id === b.dataset.cid) { r = view[i]; break; } }
-        if (r) openEdit(r);
+        var c = ev.target.closest(".cap");
+        if (!c) return;
+        var r = rowOf(c.dataset.cid);
+        if (r) openDet(r);
       };
+      ensureAvatars(slice.map(function (r) { return r.channel_id; }));
     }
     document.getElementById("pageinfo").textContent =
       "第 " + (page + 1) + " / " + total + " 页 · 共 " + view.length + " 人";
@@ -1945,11 +2091,11 @@ s + " 드림";
 
   var MAILREC = null;
   function splitMails(v) { return String(v || "").split(/[,;，、\s]+/).filter(Boolean); }
-  function openMail(i) {
-    var r = MN.results[i];
+  function openMail(i) { openMailRec(MN.results[i]); }
+  function openMailRec(r) {
     if (!r) return;
     MAILREC = r;
-    $("ml-to").value = (r.emails || []).join(", ");
+    $("ml-to").value = Array.isArray(r.emails) ? r.emails.join(", ") : (r.emails || "");
     $("ml-err").textContent = "";
     rebuildMailDraft();
     $("mailmask").classList.add("on");
@@ -2203,7 +2349,7 @@ s + " 드림";
   $("ed-ok").onclick = function () { saveEdit(false, false); };
   $("ed-cancel").onclick = function () { $("editmask").classList.remove("on"); };
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape") { $("loginmask").classList.remove("on"); $("editmask").classList.remove("on"); $("mailmask").classList.remove("on"); $("healthmask").classList.remove("on"); if (MN.running) MN.S.stop = true; }
+    if (e.key === "Escape") { $("loginmask").classList.remove("on"); $("editmask").classList.remove("on"); $("mailmask").classList.remove("on"); $("healthmask").classList.remove("on"); $("detmask").classList.remove("on"); if (MN.running) MN.S.stop = true; }
   });
   document.getElementById("q").addEventListener("input", apply);
   document.getElementById("prev").onclick = function () { page--; paint(); };
