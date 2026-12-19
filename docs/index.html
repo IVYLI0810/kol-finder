@@ -68,13 +68,16 @@
 
   .card { background:var(--surface); border:1px solid var(--hair-soft); border-radius:16px; box-shadow:var(--shadow-s); overflow:hidden; }
   .row {
+    position:relative;
     display:grid; grid-template-columns:minmax(170px,2.3fr) minmax(120px,1.4fr) 92px 60px minmax(84px,1fr) minmax(70px,.9fr);
     gap:14px; align-items:center; padding:12px 20px;
     border-top:1px solid var(--hair-soft); transition:background-color .25s var(--ease);
   }
+  .row:not(.head) { animation:rowin .38s var(--ease) both; }
+  @keyframes rowin { from { opacity:0; transform:translateY(7px); } }
   .row:first-child { border-top:none; }
   .row:hover { background:var(--inset); }
-  .row.head { background:var(--inset); border-top:none; padding:9px 20px; }
+  .row.head { background:var(--inset); border-top:none; padding:9px 20px; animation:none; }
   .row.head span { font-size:11.5px; color:var(--ink-3); font-weight:500; letter-spacing:0; }
   .name a { font-size:14.5px; font-weight:600; color:var(--ink); text-decoration:none; letter-spacing:-.015em; }
   .name a:hover { color:var(--accent); }
@@ -91,6 +94,62 @@
   .s-no { background:rgba(255,59,48,.10); color:var(--bad); }
   .s-out { background:rgba(0,0,0,.055); color:var(--ink-2); }
   .who { font-size:12px; color:var(--ink-2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .edited { font-size:10.5px; color:var(--ink-3); margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+  .editbtn {
+    position:absolute; right:10px; top:50%; transform:translateY(-50%);
+    width:30px; height:30px; border-radius:980px; border:1px solid var(--hair);
+    background:var(--surface); color:var(--ink-2); font-size:12px; cursor:pointer;
+    opacity:0; transition:opacity .2s var(--ease), color .2s var(--ease);
+  }
+  .row:hover .editbtn { opacity:1; }
+  .editbtn:hover { color:var(--accent); border-color:var(--accent); }
+  body:not(.logged) .editbtn { display:none; }
+
+  .acct { position:fixed; top:16px; right:20px; display:flex; gap:8px; align-items:center; z-index:40; }
+  .whoami { font-size:12px; color:var(--ink-2); max-width:190px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .mini {
+    height:32px; padding:0 15px; border-radius:980px; border:1px solid var(--hair);
+    background:var(--surface); color:var(--accent); font:inherit; font-size:12.5px; cursor:pointer;
+    transition:background-color .3s var(--ease);
+  }
+  .mini:hover { background:rgba(0,113,227,.06); }
+  .mini.solid { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .mini.solid:hover { background:var(--accent-dk); }
+
+  .mask {
+    position:fixed; inset:0; background:rgba(0,0,0,.32);
+    backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);
+    display:none; align-items:center; justify-content:center; z-index:50;
+  }
+  .mask.on { display:flex; }
+  .modal {
+    width:min(430px, calc(100vw - 40px)); max-height:calc(100vh - 60px); overflow:auto;
+    background:var(--surface); border-radius:20px; box-shadow:var(--shadow-m);
+    padding:26px 26px 22px; animation:pop .3s var(--ease);
+  }
+  @keyframes pop { from { opacity:0; transform:scale(.96) translateY(10px); } }
+  .modal h2 { font-family:var(--font-d); font-size:19px; font-weight:600; margin:0 0 4px; letter-spacing:-.02em; }
+  .modal .hint { font-size:12.5px; color:var(--ink-3); margin:0 0 16px; }
+  .fld { margin-bottom:12px; }
+  .fld label { display:block; font-size:11.5px; color:var(--ink-3); margin-bottom:5px; }
+  .fld input {
+    width:100%; height:40px; padding:0 14px; border:1px solid var(--hair); border-radius:10px;
+    background:var(--inset); font:inherit; font-size:14px; color:var(--ink); outline:none;
+    transition:border-color .3s var(--ease), box-shadow .3s var(--ease);
+  }
+  .fld input:focus { border-color:var(--accent); box-shadow:0 0 0 3.5px rgba(0,113,227,.18); background:var(--surface); }
+  .seg { display:flex; gap:6px; flex-wrap:wrap; }
+  .modal .acts { display:flex; justify-content:flex-end; gap:8px; margin-top:18px; }
+  .err { font-size:12.5px; color:var(--bad); min-height:18px; margin-top:6px; }
+
+  .toast {
+    position:fixed; left:50%; bottom:30px; transform:translateX(-50%) translateY(16px);
+    background:rgba(29,29,31,.92); color:#fff; font-size:13px; padding:9px 20px;
+    border-radius:980px; opacity:0; pointer-events:none; z-index:60;
+    transition:opacity .3s var(--ease), transform .3s var(--ease);
+  }
+  .toast.on { opacity:1; transform:translateX(-50%) translateY(0); }
 
   .pager { display:flex; justify-content:center; align-items:center; gap:16px; margin-top:18px; }
   .pager button {
@@ -109,10 +168,13 @@
     .row { grid-template-columns:minmax(140px,2fr) 84px 56px minmax(80px,1fr); }
     .cats, .who { display:none; }
     .row.head span:nth-child(2), .row.head span:nth-child(6) { display:none; }
+    .acct .whoami { display:none; }
   }
 </style>
 </head>
 <body>
+<div class="acct" id="acct"></div>
+
 <div class="wrap">
   <header>
     <div class="logo">✦</div>
@@ -135,8 +197,40 @@
     <button id="next">下一页</button>
   </div>
 
-  <footer>数据源：Supabase · 本页只读，改状态请回 KOL Finder 主站</footer>
+  <footer>数据源：Supabase · 未登录只读 · 登录后可改状态 / 补邮箱垂类，改动记操作人</footer>
 </div>
+
+<div class="mask" id="loginmask">
+  <div class="modal">
+    <h2>登录</h2>
+    <p class="hint">用团队账号登录后可修改达人状态与资料</p>
+    <div class="fld"><label>邮箱</label><input id="li-mail" type="email" autocomplete="username"></div>
+    <div class="fld"><label>密码</label><input id="li-pw" type="password" autocomplete="current-password"></div>
+    <div class="err" id="li-err"></div>
+    <div class="acts">
+      <button class="mini" id="li-cancel">取消</button>
+      <button class="mini solid" id="li-ok">登录</button>
+    </div>
+  </div>
+</div>
+
+<div class="mask" id="editmask">
+  <div class="modal">
+    <h2 id="ed-title">编辑达人</h2>
+    <p class="hint">改动会立即写回数据库，并记下你的账号</p>
+    <div class="fld"><label>状态</label><div class="seg" id="ed-seg"></div></div>
+    <div class="fld"><label>邮箱</label><input id="ed-mail"></div>
+    <div class="fld"><label>内容垂类</label><input id="ed-ccat"></div>
+    <div class="fld"><label>商业垂类</label><input id="ed-bcat"></div>
+    <div class="err" id="ed-err"></div>
+    <div class="acts">
+      <button class="mini" id="ed-cancel">取消</button>
+      <button class="mini solid" id="ed-ok">保存</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
 
 <script>
 (function () {
@@ -144,7 +238,11 @@
   var KEY = "sb_publishable_eUDicGLoUiNhPO04S6iz8g_UX_SkSCH";
   var PAGE = 30;
   var rows = [], view = [], page = 0, status = "全部";
+  var AUTH = null;
+  try { AUTH = JSON.parse(localStorage.getItem("kf_auth") || "null"); } catch (e) { AUTH = null; }
+  var editing = null, editStatus = null;
 
+  var STATUS_LIST = ["新发现", "已发邮件", "已引入", "已拒绝", "已淘汰"];
   var STATUS_CLS = { "新发现":"s-new", "已发邮件":"s-mail", "已引入":"s-in", "已拒绝":"s-no", "已淘汰":"s-out" };
 
   function esc(s) {
@@ -152,22 +250,167 @@
       return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c];
     });
   }
+  function $(id) { return document.getElementById(id); }
+  function toast(msg) {
+    var t = $("toast");
+    t.textContent = msg;
+    t.classList.add("on");
+    clearTimeout(t._h);
+    t._h = setTimeout(function () { t.classList.remove("on"); }, 2600);
+  }
+
+  /* ---------- 登录 ---------- */
+  function authHeaders() {
+    return { apikey: KEY, Authorization: "Bearer " + AUTH.access_token };
+  }
+  function renderAcct() {
+    document.body.classList.toggle("logged", !!AUTH);
+    var el = $("acct");
+    if (AUTH) {
+      el.innerHTML = '<span class="whoami">' + esc(AUTH.email) + '</span><button class="mini" id="logout">退出</button>';
+      $("logout").onclick = function () {
+        AUTH = null;
+        localStorage.removeItem("kf_auth");
+        renderAcct(); paint();
+        toast("已退出，回到只读");
+      };
+    } else {
+      el.innerHTML = '<button class="mini solid" id="login">登录</button>';
+      $("login").onclick = function () {
+        $("li-err").textContent = "";
+        $("li-pw").value = "";
+        $("loginmask").classList.add("on");
+        setTimeout(function () { $("li-mail").focus(); }, 60);
+      };
+    }
+  }
+  function doLogin() {
+    var mail = $("li-mail").value.trim(), pw = $("li-pw").value;
+    if (!mail || !pw) { $("li-err").textContent = "邮箱和密码都要填"; return; }
+    $("li-ok").disabled = true;
+    fetch(URL + "/auth/v1/token?grant_type=password", {
+      method: "POST",
+      headers: { apikey: KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ email: mail, password: pw })
+    }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+      .then(function (x) {
+        $("li-ok").disabled = false;
+        if (!x.ok || !x.d.access_token) { $("li-err").textContent = "登录失败：" + (x.d.error_description || x.d.msg || "账号或密码不对"); return; }
+        AUTH = { access_token: x.d.access_token, refresh_token: x.d.refresh_token, email: (x.d.user && x.d.user.email) || mail };
+        localStorage.setItem("kf_auth", JSON.stringify(AUTH));
+        $("loginmask").classList.remove("on");
+        renderAcct(); paint();
+        toast("已登录 " + AUTH.email);
+      })
+      .catch(function (e) { $("li-ok").disabled = false; $("li-err").textContent = "网络错误：" + e.message; });
+  }
+  function tryRefresh() {
+    if (!AUTH || !AUTH.refresh_token) return Promise.resolve(false);
+    return fetch(URL + "/auth/v1/token?grant_type=refresh_token", {
+      method: "POST",
+      headers: { apikey: KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: AUTH.refresh_token })
+    }).then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d || !d.access_token) return false;
+        AUTH = { access_token: d.access_token, refresh_token: d.refresh_token || AUTH.refresh_token, email: AUTH.email };
+        localStorage.setItem("kf_auth", JSON.stringify(AUTH));
+        return true;
+      })
+      .catch(function () { return false; });
+  }
+
+  /* ---------- 编辑 ---------- */
+  function openEdit(r) {
+    editing = r;
+    editStatus = r.status || "新发现";
+    $("ed-title").textContent = r.channel_name || "编辑达人";
+    $("ed-mail").value = r.emails || "";
+    $("ed-ccat").value = r.content_category || "";
+    $("ed-bcat").value = r.category || "";
+    $("ed-err").textContent = "";
+    paintSeg();
+    $("editmask").classList.add("on");
+  }
+  function paintSeg() {
+    $("ed-seg").innerHTML = STATUS_LIST.map(function (s) {
+      return '<button class="chip' + (s === editStatus ? " on" : "") + '" data-s="' + s + '">' + s + "</button>";
+    }).join("");
+    $("ed-seg").onclick = function (ev) {
+      var b = ev.target.closest(".chip");
+      if (!b) return;
+      editStatus = b.dataset.s;
+      paintSeg();
+    };
+  }
+  function saveEdit(authRetried, auditRetried) {
+    var body = {
+      status: editStatus,
+      emails: $("ed-mail").value.trim(),
+      content_category: $("ed-ccat").value.trim(),
+      category: $("ed-bcat").value.trim()
+    };
+    if (!auditRetried) {
+      body.last_edited_by = AUTH.email;
+      body.last_edited_at = new Date().toISOString();
+    }
+    $("ed-ok").disabled = true;
+    fetch(URL + "/rest/v1/influencers?channel_id=eq." + encodeURIComponent(editing.channel_id), {
+      method: "PATCH",
+      headers: Object.assign(authHeaders(), { "Content-Type": "application/json", Prefer: "return=representation" }),
+      body: JSON.stringify(body)
+    }).then(function (r) {
+      if (r.status === 401 && !authRetried) {
+        return tryRefresh().then(function (ok) {
+          if (!ok) throw new Error("登录过期，请重新登录");
+          return saveEdit(true, auditRetried);
+        });
+      }
+      // 门禁 SQL 没跑时库里没有审计列，去掉审计字段重试一次
+      if (r.status === 400 && !auditRetried) return saveEdit(authRetried, true);
+      if (!r.ok) return r.json().then(function (d) { throw new Error(d.message || ("HTTP " + r.status)); });
+      return r.json();
+    }).then(function (d) {
+      $("ed-ok").disabled = false;
+      if (d === undefined) return;
+      if (Array.isArray(d) && d[0]) {
+        for (var i = 0; i < rows.length; i++) {
+          if (rows[i].channel_id === d[0].channel_id) { rows[i] = Object.assign(rows[i], d[0]); break; }
+        }
+      }
+      $("editmask").classList.remove("on");
+      paint();
+      toast("已保存 · 操作人 " + AUTH.email);
+    }).catch(function (e) {
+      $("ed-ok").disabled = false;
+      $("ed-err").textContent = "保存失败：" + e.message;
+    });
+  }
+
+  /* ---------- 读取与渲染 ---------- */
+  var SEL_FULL = "channel_id,channel_name,channel_url,subscribers,score_total,status,category,content_category,discovered_by,emails,last_edited_by,last_edited_at";
+  var SEL_BASE = "channel_id,channel_name,channel_url,subscribers,score_total,status,category,content_category,discovered_by,emails";
 
   function load() {
-    var sel = "channel_name,channel_url,subscribers,score_total,status,category,content_category,discovered_by,emails";
-    var p = 0, acc = [];
-    function step() {
+    var acc = [], p = 0;
+    // 门禁 SQL 还没跑时库里没有 last_edited_* 两列，PostgREST 会 400；先探一次再决定用哪套列
+    function pickSel() {
+      return fetch(URL + "/rest/v1/influencers?select=" + encodeURIComponent(SEL_FULL) + "&limit=1",
+                   { headers: { apikey: KEY, Authorization: "Bearer " + KEY } })
+        .then(function (r) { return r.ok ? SEL_FULL : SEL_BASE; });
+    }
+    function step(sel) {
       return fetch(URL + "/rest/v1/influencers?select=" + encodeURIComponent(sel) +
                    "&order=subscribers.desc&limit=1000&offset=" + (p * 1000),
                    { headers: { apikey: KEY, Authorization: "Bearer " + KEY } })
         .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
         .then(function (d) {
           acc = acc.concat(d);
-          if (d.length === 1000 && p < 4) { p++; return step(); }
+          if (d.length === 1000 && p < 4) { p++; return step(sel); }
           return acc;
         });
     }
-    step().then(function (d) {
+    pickSel().then(step).then(function (d) {
       rows = d;
       buildChips();
       renderStats();
@@ -179,7 +422,7 @@
   }
 
   function buildChips() {
-    var names = ["全部", "新发现", "已发邮件", "已引入", "已拒绝", "已淘汰"];
+    var names = ["全部"].concat(STATUS_LIST);
     var el = document.getElementById("chips");
     el.innerHTML = names.map(function (n) {
       return '<button class="chip' + (n === status ? " on" : "") + '" data-s="' + n + '">' + n + "</button>";
@@ -227,17 +470,27 @@
     else {
       el.innerHTML =
         '<div class="row head"><span>频道 / 邮箱</span><span>垂类</span><span>订阅</span><span>评分</span><span>状态</span><span>挖掘人</span></div>' +
-        slice.map(function (r) {
-          return '<div class="row">' +
+        slice.map(function (r, i) {
+          var ed = r.last_edited_by
+            ? '<div class="edited">✎ ' + esc(r.last_edited_by) + (r.last_edited_at ? " · " + esc(String(r.last_edited_at).slice(5, 10)) : "") + "</div>" : "";
+          return '<div class="row" style="animation-delay:' + Math.min(i * 14, 320) + 'ms">' +
             '<div class="name"><a href="' + esc(r.channel_url || "#") + '" target="_blank" rel="noopener">' + esc(r.channel_name) + "</a>" +
               '<div class="mail">📧 ' + esc(r.emails || "未公开") + "</div></div>" +
             '<div class="cats"><span class="tag">🎬 ' + esc(r.content_category || "—") + '</span><span class="tag biz">🛍 ' + esc(r.category || "—") + "</span></div>" +
             '<div class="num">📺 ' + (r.subscribers || 0).toLocaleString() + "</div>" +
             '<div class="score">⭐ ' + esc(r.score_total == null ? "-" : r.score_total) + "</div>" +
-            '<div><span class="pill ' + (STATUS_CLS[r.status] || "s-out") + '">' + esc(r.status || "—") + "</span></div>" +
+            '<div><span class="pill ' + (STATUS_CLS[r.status] || "s-out") + '">' + esc(r.status || "—") + "</span>" + ed + "</div>" +
             '<div class="who">👤 ' + esc(r.discovered_by || "—") + "</div>" +
+            '<button class="editbtn" data-cid="' + esc(r.channel_id) + '" title="编辑">✎</button>' +
           "</div>";
         }).join("");
+      el.onclick = function (ev) {
+        var b = ev.target.closest(".editbtn");
+        if (!b) return;
+        var r = null;
+        for (var i = 0; i < view.length; i++) { if (view[i].channel_id === b.dataset.cid) { r = view[i]; break; } }
+        if (r) openEdit(r);
+      };
     }
     document.getElementById("pageinfo").textContent =
       "第 " + (page + 1) + " / " + total + " 页 · 共 " + view.length + " 人";
@@ -245,9 +498,18 @@
     document.getElementById("next").disabled = page >= total - 1;
   }
 
+  $("li-ok").onclick = doLogin;
+  $("li-cancel").onclick = function () { $("loginmask").classList.remove("on"); };
+  $("li-pw").addEventListener("keydown", function (e) { if (e.key === "Enter") doLogin(); });
+  $("ed-ok").onclick = function () { saveEdit(false, false); };
+  $("ed-cancel").onclick = function () { $("editmask").classList.remove("on"); };
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") { $("loginmask").classList.remove("on"); $("editmask").classList.remove("on"); }
+  });
   document.getElementById("q").addEventListener("input", apply);
   document.getElementById("prev").onclick = function () { page--; paint(); };
   document.getElementById("next").onclick = function () { page++; paint(); };
+  renderAcct();
   load();
 })();
 </script>
