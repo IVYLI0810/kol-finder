@@ -685,7 +685,7 @@
     if (!/^\d{4}-\d{2}$/.test(plan)) { toast("月份要写成 2027-01 这样"); return; }
     var res = await fetch(URL + "/rest/v1/collabs", {
       method: "POST",
-      headers: Object.assign({ Prefer: "return=representation" }, authHeaders()),
+      headers: Object.assign({ Prefer: "return=representation", "Content-Type": "application/json" }, authHeaders()),
       body: JSON.stringify({
         channel_id: r.channel_id, channel_name: r.channel_name || "", channel_url: r.channel_url || "",
         category: r.category || "", sales_category: r.sales_category || "",
