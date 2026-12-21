@@ -670,6 +670,14 @@
     var t = new Date(); t = new Date(t.getFullYear(), t.getMonth() + 1, 1);
     return t.getFullYear() + "-" + pad2(t.getMonth() + 1);
   }
+  function toIntSubs(v) {
+    if (typeof v === "number") return isFinite(v) ? Math.round(v) : 0;
+    var s = String(v == null ? "" : v).trim(); if (!s) return 0;
+    var m = s.match(/([\d.,]+)\s*(만|천|백|[kKmMwW])/);
+    if (m) { var n = parseFloat(m[1].replace(/,/g, "")); var u = m[2].toLowerCase();
+      return Math.round(n * (u === "만" || u === "w" ? 10000 : u === "천" || u === "k" ? 1000 : u === "백" ? 100 : u === "m" ? 1000000 : 1)); }
+    var d = parseInt(s.replace(/[^\d]/g, ""), 10); return isNaN(d) ? 0 : d;
+  }
   async function flowToYts(r) {
     var plan = prompt("上线月份（格式 2027-01）", nextMonth());
     if (!plan) return;
@@ -681,14 +689,14 @@
       body: JSON.stringify({
         channel_id: r.channel_id, channel_name: r.channel_name || "", channel_url: r.channel_url || "",
         category: r.category || "", sales_category: r.sales_category || "",
-        subscribers: r.subscribers || 0, email: r.emails || "",
+        subscribers: toIntSubs(r.subscribers), email: r.emails || "",
         plan_month: plan, recruiter: AUTH ? nickOf(AUTH.email) : "", stage: "确认合作",
         timeline: ytsTimeline(), deleted: false, price: 0, notes: ""
       })
     });
     if (!res.ok) {
       var t = await res.text();
-      throw new Error(/duplicate|23505/.test(t) ? plan + " 这个月已经有履约记录了" : "HTTP " + res.status);
+      throw new Error(/duplicate|23505/.test(t) ? plan + " 这个月已经有履约记录了" : "HTTP " + res.status + "：" + ((t.match(/"message":"([^"]*)"/) || [])[1] || t.slice(0, 60)));
     }
     (YTS[r.channel_id] = YTS[r.channel_id] || []).push({ plan_month: plan, stage: "确认合作" });
     toast("已流入 YTS：" + (r.channel_name || r.channel_id) + " · " + plan);
@@ -1000,7 +1008,7 @@
     var rec = {
       channel_id: "IG_" + INS_CUR.handle, channel_name: INS_CUR.name || INS_CUR.handle,
       channel_url: "https://www.instagram.com/" + INS_CUR.handle + "/",
-      subscribers: INS_CUR.followers || 0, emails: INS_CUR.email ? [INS_CUR.email] : [],
+      subscribers: toIntSubs(INS_CUR.followers), emails: INS_CUR.email ? [INS_CUR.email] : [],
       description: INS_CUR.bio
     };
     var over = NO_INS_COLS ? {} : { source: "instagram", ins_username: INS_CUR.handle };
@@ -2175,7 +2183,7 @@
       channel_id: rec.channel_id || "", channel_name: rec.channel_name || "",
       channel_url: rec.channel_url || "", about_url: rec.about_url || "",
       category: rec.ai_category || rec.category || "", content_category: rec.ai_content_category || rec.content_category || "",
-      subscribers: rec.subscribers || 0, avg_views_30d: rec.avg_views_30d || 0,
+      subscribers: toIntSubs(rec.subscribers), avg_views_30d: rec.avg_views_30d || 0,
       view_sub_ratio: rec.view_sub_ratio || 0, last_upload: rec.last_upload || "",
       score_total: (rec.scores || {}).total || 0,
       score_detail: JSON.stringify({
@@ -2626,7 +2634,7 @@ s + " 드림";
       r._st = (over && over.status) || "新发现";
       var compact = {
         channel_id: r.channel_id, channel_name: r.channel_name, channel_url: r.channel_url,
-        subscribers: r.subscribers, score_total: (r.scores || {}).total, status: r._st,
+        subscribers: toIntSubs(r.subscribers), score_total: (r.scores || {}).total, status: r._st,
         category: "", content_category: "", discovered_by: nickOf(AUTH.email),
         emails: (r.emails || []).join(", "), email_sent_date: (over && over.email_sent_date) || null,
         last_edited_by: AUTH.email, last_edited_at: new Date().toISOString()
