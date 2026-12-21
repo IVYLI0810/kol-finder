@@ -1,0 +1,2797 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>网红库 · KOL Finder</title>
+<style>
+  :root {
+    --bg:#efecf3; --bg-2:#e8e4ee;
+    --glass:rgba(255,255,255,.46); --glass-hi:rgba(255,255,255,.72);
+    --surface:#fff; --inset:#f6f4f9;
+    --ink:#303033; --ink-2:#5f5b66; --ink-3:#85818e;
+    --hair:rgba(48,48,51,.12); --hair-soft:rgba(48,48,51,.07);
+    --peri:#cbb9e8; --peri-ink:#5b488f; --lime:#d7eb9e; --lime-ink:#4d6118;
+    --sand:#f3e2c2; --sand-ink:#8a5200; --ok:#3f7a1f; --bad:#c1271d;
+    --accent:#5b488f; --accent-dk:#4a3a75;
+    --shadow-s:0 1px 2px rgba(48,48,51,.05);
+    --shadow-m:0 2px 6px rgba(48,48,51,.06), 0 16px 40px rgba(48,48,51,.10);
+    --ease:cubic-bezier(.28,.11,.32,1);
+    --font:-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
+    --font-d:-apple-system,BlinkMacSystemFont,'SF Pro Display','SF Pro Text','Helvetica Neue','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
+  }
+  * { box-sizing:border-box; }
+  html { font-size:clamp(16px, 1.05vw, 19px); }
+  body {
+    margin:0; color:var(--ink);
+    background:linear-gradient(var(--bg), var(--bg-2)) fixed;
+    font-family:var(--font); font-size:15px; line-height:1.5;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap { max-width:1240px; margin:0 auto; padding:clamp(20px,3vh,44px) clamp(16px,3vw,40px) 80px; }
+
+  header { text-align:center; padding:clamp(10px,2vh,26px) 0 6px; }
+  .logo {
+    width:52px; height:52px; margin:0 auto 14px; border-radius:16px;
+    background:linear-gradient(150deg,#303033,#6f6b78); color:#fff;
+    display:flex; align-items:center; justify-content:center; font-size:22px;
+    box-shadow:0 2px 6px rgba(48,48,51,.18), 0 10px 26px rgba(48,48,51,.14);
+  }
+  h1 { font-family:var(--font-d); font-size:clamp(28px,3.4vw,40px); font-weight:600; letter-spacing:-.026em; margin:0 0 6px; }
+  .sub { color:var(--ink-2); font-size:clamp(13px,1.1vw,15px); margin:0; }
+
+  .stats {
+    display:flex; background:var(--glass); border:1px solid var(--glass-hi);
+    backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
+    border-radius:20px; margin:26px 0 18px; overflow:hidden; box-shadow:var(--shadow-s);
+  }
+  .stats div { flex:1; padding:12px 16px; border-left:1px solid var(--hair-soft); text-align:center; }
+  .stats div:first-child { border-left:none; }
+  .stats b { display:block; font-family:var(--font-d); font-size:clamp(20px,2.2vw,28px); font-weight:600; letter-spacing:-.022em; font-variant-numeric:tabular-nums; }
+  .stats span { font-size:11.5px; color:var(--ink-3); }
+
+  .bar {
+    display:flex; gap:10px; flex-wrap:wrap; align-items:center;
+    background:var(--glass); border:1px solid var(--glass-hi); border-radius:20px;
+    backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
+    padding:12px 14px; box-shadow:var(--shadow-s); margin-bottom:14px;
+  }
+  .bar input {
+    flex:1; min-width:180px; height:40px; padding:0 16px;
+    border:1px solid var(--hair); border-radius:980px; background:rgba(255,255,255,.6);
+    font:inherit; font-size:14px; color:var(--ink); outline:none;
+    transition:border-color .3s var(--ease), box-shadow .3s var(--ease);
+  }
+  .bar input:focus { border-color:var(--peri); box-shadow:0 0 0 3.5px rgba(203,185,232,.35); background:#fff; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; }
+  .chip {
+    padding:7px 14px; border-radius:980px; border:1px solid var(--hair);
+    background:rgba(255,255,255,.6); color:var(--ink-2); font-size:13px; cursor:pointer;
+    transition:background-color .3s var(--ease), color .3s var(--ease);
+  }
+  .chip:hover { background:#fff; }
+  .chip.on { background:var(--ink); border-color:var(--ink); color:#fff; font-weight:500; }
+
+  .card {
+    background:var(--glass); border:1px solid var(--glass-hi); border-radius:20px;
+    backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
+    box-shadow:var(--shadow-s); overflow:hidden;
+  }
+  .row {
+    position:relative;
+    display:grid; grid-template-columns:minmax(170px,2.3fr) minmax(120px,1.4fr) 92px 60px minmax(84px,1fr) minmax(70px,.9fr);
+    gap:14px; align-items:center; padding:12px 20px;
+    border-top:1px solid var(--hair-soft); transition:background-color .25s var(--ease);
+  }
+  .row:not(.head) { animation:rowin .38s var(--ease) both; }
+  @keyframes rowin { from { opacity:0; transform:translateY(7px); } }
+  .row:first-child { border-top:none; }
+  .row:hover { background:rgba(255,255,255,.5); }
+  .row.head { background:rgba(255,255,255,.35); border-top:none; padding:9px 20px; animation:none; }
+  .row.head span { font-size:11.5px; color:var(--ink-3); font-weight:500; letter-spacing:0; }
+  .name a { font-size:14.5px; font-weight:600; color:var(--ink); text-decoration:none; letter-spacing:-.015em; }
+  .name a:hover { color:var(--peri-ink); }
+  .mail { font-size:11px; color:var(--ink-3); word-break:break-all; margin-top:2px; }
+  .cats { display:flex; flex-direction:column; gap:3px; align-items:flex-start; }
+  .tag { padding:2px 9px; border-radius:980px; font-size:10.5px; background:rgba(203,185,232,.30); color:var(--peri-ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; }
+  .tag.biz { background:var(--sand); color:var(--sand-ink); }
+  .tag.ai { background:var(--lime); color:var(--lime-ink); }
+  .tag.mist { background:rgba(48,48,51,.06); color:var(--ink-2); }
+  .num { font-size:13px; font-weight:500; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .score { font-family:var(--font-d); font-size:15px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .scoreb {
+    min-width:34px; height:30px; padding:0 11px; border-radius:980px; background:var(--ink); color:#fff;
+    display:inline-flex; align-items:center; justify-content:center;
+    font-family:var(--font-d); font-size:13.5px; font-weight:600; font-variant-numeric:tabular-nums;
+  }
+  .pill { display:inline-block; padding:3px 11px; border-radius:980px; font-size:11.5px; font-weight:500; white-space:nowrap; }
+  .s-new { background:rgba(203,185,232,.35); color:var(--peri-ink); }
+  .s-mail { background:var(--sand); color:var(--sand-ink); }
+  .s-in { background:var(--lime); color:var(--lime-ink); }
+  .s-no { background:rgba(193,39,29,.10); color:var(--bad); }
+  .s-out { background:rgba(48,48,51,.08); color:var(--ink-2); }
+  .who { font-size:12px; color:var(--ink-2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .edited { font-size:10.5px; color:var(--ink-3); margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+  .editbtn {
+    position:absolute; right:10px; top:50%; transform:translateY(-50%);
+    width:30px; height:30px; border-radius:980px; border:1px solid var(--hair);
+    background:#fff; color:var(--ink-2); font-size:12px; cursor:pointer;
+    opacity:0; transition:opacity .2s var(--ease), color .2s var(--ease);
+  }
+  .row:hover .editbtn { opacity:1; }
+  .editbtn:hover { color:var(--peri-ink); border-color:var(--peri); }
+  body:not(.logged) .editbtn { display:none; }
+
+  .acct { display:flex; gap:8px; align-items:center; }
+  .whoami { font-size:12px; color:var(--ink-2); max-width:190px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .mini {
+    height:32px; padding:0 15px; border-radius:980px; border:1px solid var(--hair);
+    background:rgba(255,255,255,.7); color:var(--ink); font:inherit; font-size:12.5px; cursor:pointer;
+    transition:background-color .3s var(--ease);
+  }
+  .mini:hover { background:#fff; }
+  .mini.solid { background:var(--ink); border-color:var(--ink); color:#fff; }
+  .mini.solid:hover { background:#434347; }
+  .mini:disabled { opacity:.5; cursor:default; }
+
+  .mask {
+    position:fixed; inset:0; background:rgba(48,48,51,.28);
+    backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);
+    display:none; align-items:center; justify-content:center; z-index:50;
+  }
+  .mask.on { display:flex; }
+  #mailmask { z-index:56; }
+  .modal {
+    position:relative;
+    width:min(430px, calc(100vw - 40px)); max-height:calc(100vh - 60px); overflow:auto;
+    background:rgba(255,255,255,.82); border:1px solid var(--glass-hi);
+    backdrop-filter:blur(24px); -webkit-backdrop-filter:blur(24px);
+    border-radius:24px; box-shadow:var(--shadow-m);
+    padding:26px 26px 22px; animation:pop .3s var(--ease);
+  }
+  .mx {
+    position:absolute; top:16px; right:16px; width:30px; height:30px; border-radius:50%;
+    border:none; background:rgba(48,48,51,.08); color:var(--ink-2); cursor:pointer;
+    display:flex; align-items:center; justify-content:center; padding:0;
+    transition:background-color .2s var(--ease), color .2s var(--ease), transform .2s var(--ease);
+  }
+  .mx:hover { background:rgba(48,48,51,.16); color:var(--ink); transform:scale(1.08); }
+  .mx:active { transform:scale(.94); }
+  .mx svg { width:12px; height:12px; }
+  @keyframes pop { from { opacity:0; transform:scale(.96) translateY(10px); } }
+  .modal h2 { font-family:var(--font-d); font-size:19px; font-weight:600; margin:0 0 4px; letter-spacing:-.02em; }
+  .modal .hint { font-size:12.5px; color:var(--ink-3); margin:0 0 16px; }
+  .fld { margin-bottom:12px; }
+  .fld label { display:block; font-size:11.5px; color:var(--ink-3); margin-bottom:5px; }
+  .tip {
+    display:inline-flex; width:14px; height:14px; margin-left:5px; border-radius:50%;
+    background:rgba(48,48,51,.10); color:var(--ink-3); font-size:10px; font-style:normal; line-height:1;
+    align-items:center; justify-content:center; cursor:help; position:relative; vertical-align:1px;
+    transition:background-color .2s var(--ease), color .2s var(--ease);
+  }
+  .tip:hover { background:rgba(48,48,51,.20); color:var(--ink-2); }
+  .tip::after {
+    content:attr(data-tip); position:absolute; left:50%; top:calc(100% + 8px);
+    transform:translateX(-50%) translateY(-4px);
+    background:rgba(48,48,51,.94); color:#fff; font-size:11.5px; line-height:1.6; font-weight:400;
+    padding:7px 11px; border-radius:10px; width:max-content; max-width:250px; white-space:normal;
+    text-align:left; letter-spacing:0; opacity:0; pointer-events:none; z-index:70;
+    transition:opacity .18s var(--ease), transform .18s var(--ease);
+  }
+  .tip:hover::after { opacity:1; transform:translateX(-50%) translateY(0); }
+  h2 .tip { vertical-align:2px; }
+  .fld input {
+    width:100%; height:40px; padding:0 14px; border:1px solid var(--hair); border-radius:12px;
+    background:rgba(255,255,255,.65); font:inherit; font-size:14px; color:var(--ink); outline:none;
+    transition:border-color .3s var(--ease), box-shadow .3s var(--ease);
+  }
+  .fld input:focus { border-color:var(--peri); box-shadow:0 0 0 3.5px rgba(203,185,232,.35); background:#fff; }
+  .fld textarea {
+    width:100%; min-height:230px; padding:12px 14px; border:1px solid var(--hair); border-radius:14px;
+    background:rgba(255,255,255,.65); font:inherit; font-size:13px; line-height:1.7; color:var(--ink); outline:none;
+    transition:border-color .3s var(--ease), box-shadow .3s var(--ease); resize:vertical;
+  }
+  .fld textarea:focus { border-color:var(--peri); box-shadow:0 0 0 3.5px rgba(203,185,232,.35); background:#fff; }
+  .seg { display:flex; gap:6px; flex-wrap:wrap; }
+  .modal .acts { display:flex; justify-content:flex-end; gap:8px; margin-top:18px; }
+  .err { font-size:12.5px; color:var(--bad); min-height:18px; margin-top:6px; }
+
+  .toast {
+    position:fixed; left:50%; bottom:30px; transform:translateX(-50%) translateY(16px);
+    background:rgba(48,48,51,.92); color:#fff; font-size:13px; padding:9px 20px;
+    border-radius:980px; opacity:0; pointer-events:none; z-index:60;
+    transition:opacity .3s var(--ease), transform .3s var(--ease);
+  }
+  .toast.on { opacity:1; transform:translateX(-50%) translateY(0); }
+
+  .pager { display:flex; justify-content:center; align-items:center; gap:16px; margin-top:18px; }
+  .pager button {
+    height:38px; padding:0 20px; border-radius:980px; border:1px solid var(--hair);
+    background:rgba(255,255,255,.7); color:var(--ink); font:inherit; font-size:14px; cursor:pointer;
+    transition:background-color .3s var(--ease);
+  }
+  .pager button:hover:not(:disabled) { background:#fff; }
+  .pager button:disabled { color:var(--ink-3); cursor:default; }
+  .pager span { font-size:13px; color:var(--ink-2); font-variant-numeric:tabular-nums; }
+
+  .state { text-align:center; padding:60px 20px; color:var(--ink-2); font-size:14px; }
+  footer { text-align:center; color:var(--ink-3); font-size:12px; margin-top:28px; }
+
+  /* ---------- 挖掘面板 ---------- */
+  .modal.wide { width:min(940px, calc(100vw - 40px)); }
+  .mrow2 { display:flex; gap:10px; flex-wrap:wrap; }
+  .mrow2 .fld { flex:1; min-width:110px; }
+  .mlog {
+    max-height:150px; overflow:auto; background:rgba(255,255,255,.55); border:1px solid var(--hair-soft);
+    border-radius:12px; padding:10px 12px; font-size:12px; color:var(--ink-2);
+    margin-top:12px; display:none; line-height:1.8;
+  }
+  .mlog.on { display:block; }
+  .mres { margin-top:14px; }
+  .mhead { display:flex; gap:8px; justify-content:flex-end; align-items:center; margin-bottom:10px; flex-wrap:wrap; }
+  .mhead .grow { flex:1; font-size:12px; color:var(--ink-3); }
+  .mcard {
+    background:var(--glass); border:1px solid var(--glass-hi); border-radius:20px;
+    backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
+    padding:8px; margin-bottom:10px; box-shadow:var(--shadow-s);
+    animation:rowin .38s var(--ease) both;
+  }
+  .mcard-in { background:var(--surface); border-radius:14px; padding:12px 16px; display:flex; flex-direction:column; gap:8px; }
+  .mc-top { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .mc-name a { font-size:15.5px; font-weight:600; color:var(--ink); text-decoration:none; letter-spacing:-.015em; }
+  .mc-name a:hover { color:var(--peri-ink); }
+  .mc-links { display:flex; gap:12px; }
+  .mc-links a { font-size:11.5px; color:var(--ink-3); text-decoration:none; }
+  .mc-links a:hover { color:var(--peri-ink); }
+  .mc-top .done { margin-left:auto; }
+  .mc-pills { display:flex; gap:6px; flex-wrap:wrap; }
+  .mc-nums { display:flex; gap:6px 22px; flex-wrap:wrap; align-items:baseline; }
+  .mc-nums span { font-size:11px; color:var(--ink-3); white-space:nowrap; }
+  .mc-nums b { font-size:13.5px; color:var(--ink); font-weight:600; font-variant-numeric:tabular-nums; margin-left:5px; }
+  .mc-mail { font-size:11.5px; color:var(--ink-2); word-break:break-all; }
+  .mc-acts { display:flex; gap:8px; flex-wrap:wrap; border-top:1px solid var(--hair-soft); padding-top:10px; }
+  .mc-acts .mini { height:30px; padding:0 13px; font-size:12px; }
+  .flag { font-size:10.5px; color:var(--sand-ink); margin-top:3px; }
+  .flag.ai { color:var(--peri-ink); }
+  .done { font-size:12px; color:var(--ok); white-space:nowrap; }
+  .dim { opacity:.6; }
+  .pend { margin-top:16px; border-top:1px solid var(--hair-soft); padding-top:6px; }
+  .pend summary { cursor:pointer; font-size:12.5px; color:var(--ink-2); padding:8px 4px; }
+
+  /* ---------- 洗库体检 ---------- */
+  .hsec { margin-top:14px; }
+  .hsec > b { display:block; font-size:13px; color:var(--ink); margin-bottom:8px; }
+  .hrow { display:flex; align-items:center; gap:10px; padding:9px 4px; border-top:1px solid var(--hair-soft); flex-wrap:wrap; }
+  .hrow a { font-size:13.5px; font-weight:600; color:var(--ink); text-decoration:none; }
+  .hrow a:hover { color:var(--peri-ink); }
+  .hrow .hwhy { flex:1; min-width:140px; font-size:11.5px; color:var(--ink-3); }
+  .hrow .mini { height:28px; padding:0 12px; font-size:12px; }
+  .hrow .mini.danger { color:#b3453c; border-color:rgba(179,69,60,.35); }
+  .srcb { display:inline-block; flex:none; margin-right:6px; padding:1px 7px; border-radius:99px; font-size:10px; font-weight:700; letter-spacing:.04em; color:#7a4fb0; background:rgba(203,185,232,.28); vertical-align:1px; }
+  .ins-wrap { padding:18px 20px; margin-bottom:14px; }
+  .ins-head b { font-size:15px; letter-spacing:-.01em; }
+  .ins-head span { display:block; margin:4px 0 12px; font-size:12px; color:var(--ink-3); line-height:1.6; }
+  .ins-wrap textarea { width:100%; box-sizing:border-box; border:1px solid var(--hair); border-radius:12px; padding:12px 14px; font:inherit; font-size:13px; line-height:1.7; background:var(--glass); resize:vertical; min-height:120px; }
+  .ins-wrap textarea:focus { outline:none; border-color:var(--peri); box-shadow:0 0 0 3.5px rgba(203,185,232,.35); background:#fff; }
+  .ins-acts { display:flex; gap:8px; margin:12px 0; }
+  .ins-prev { display:none; }
+  .ins-prev.on { display:block; }
+  .ins-qs { display:flex; flex-wrap:wrap; gap:8px; }
+  .hok { margin-top:18px; font-size:13px; color:var(--ink-2); text-align:center; padding:26px 0; }
+
+  /* ---------- 左右分栏布局 ---------- */
+  .rail {
+    position:fixed; left:16px; top:16px; bottom:16px; width:64px; z-index:40;
+    display:flex; flex-direction:column; align-items:center; gap:8px; padding:12px 0;
+    background:var(--glass); border:1px solid var(--glass-hi); border-radius:22px;
+    backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px); box-shadow:var(--shadow-s);
+  }
+  .rail-logo {
+    width:38px; height:38px; border-radius:12px; margin-bottom:8px;
+    background:linear-gradient(150deg,#303033,#6f6b78); color:#fff;
+    display:flex; align-items:center; justify-content:center; font-size:16px;
+  }
+  .railbtn {
+    width:44px; height:44px; border-radius:14px; border:none; background:transparent;
+    color:var(--ink-2); display:flex; align-items:center; justify-content:center; cursor:pointer;
+    text-decoration:none;
+    transition:background-color .25s var(--ease), color .25s var(--ease);
+  }
+  .railbtn:hover { background:rgba(255,255,255,.75); color:var(--ink); }
+  .railbtn.on { background:var(--ink); color:#fff; }
+  .railbtn svg { width:20px; height:20px; }
+  .rail-gap { flex:1; }
+  .main { margin-left:96px; max-width:1240px; padding:clamp(20px,3vh,40px) clamp(16px,3vw,40px) 60px 8px; }
+  .top { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin-bottom:10px; }
+  .crumb { font-size:11px; letter-spacing:.14em; color:var(--ink-3); margin-bottom:8px; }
+  .top h1 { font-size:clamp(24px,2.6vw,32px); margin:0 0 4px; }
+  .view { display:none; }
+  .view.on { display:block; animation:rowin .32s var(--ease) both; }
+  .ph {
+    background:var(--glass); border:1px solid var(--glass-hi); border-radius:20px;
+    backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
+    padding:70px 30px; text-align:center; box-shadow:var(--shadow-s);
+  }
+  .ph b { display:block; font-size:17px; margin-bottom:8px; }
+  .ph span { font-size:13px; color:var(--ink-2); }
+  .setcard {
+    background:var(--glass); border:1px solid var(--glass-hi); border-radius:20px;
+    backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
+    padding:22px 24px; max-width:560px; box-shadow:var(--shadow-s);
+  }
+  .mn-sum { font-size:12px; color:var(--ink-3); margin:2px 0 10px; }
+
+  /* ---------- 达人胶囊 ---------- */
+  .caps { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:12px; padding:16px; }
+  .cap {
+    display:flex; align-items:center; gap:11px; padding:9px 18px 9px 9px;
+    border-radius:980px; background:var(--surface); border:1px solid var(--hair);
+    cursor:pointer; transition:transform .25s var(--ease), box-shadow .25s var(--ease);
+    animation:rowin .38s var(--ease) both;
+  }
+  .cap:hover { transform:translateY(-2px); box-shadow:var(--shadow-s); }
+  .cap.glow {
+    border-color:rgba(154,178,64,.5);
+    box-shadow:0 0 0 3px rgba(215,235,158,.5), 0 0 16px rgba(215,235,158,.75);
+  }
+  .ava { width:40px; height:40px; border-radius:50%; object-fit:cover; flex:none; background:rgba(48,48,51,.08); }
+  .ava.lf { display:flex; align-items:center; justify-content:center; color:#fff; font-size:16px; font-weight:600; }
+  .cap-body { flex:1; min-width:0; }
+  .cap-name { font-size:14px; font-weight:600; letter-spacing:-.01em; display:flex; align-items:center; min-width:0; }
+  .cap-name .nm { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+  .cap-cat { font-size:11px; color:var(--ink-3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .cap-sub { font-size:12.5px; font-weight:600; color:var(--ink-2); font-variant-numeric:tabular-nums; flex:none; }
+  .ytag { display:inline-block; flex:none; margin-left:6px; padding:1px 7px; border-radius:99px; font-size:10px; font-weight:700;
+          letter-spacing:.02em; background:var(--lime); color:var(--lime-ink); border:1px solid rgba(48,48,51,.10); vertical-align:1px; white-space:nowrap; }
+  .ytag.closed { background:var(--peri); color:var(--peri-ink); }
+  .det-head { display:flex; align-items:center; gap:14px; margin-bottom:14px; }
+  .det-head .ava { width:56px; height:56px; font-size:22px; }
+  .det-head a { font-size:18px; font-weight:650; color:var(--ink); text-decoration:none; letter-spacing:-.02em; }
+  .det-head a:hover { color:var(--peri-ink); }
+  .det-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px 18px; margin:12px 0; }
+  .det-grid div { font-size:12.5px; color:var(--ink-2); }
+  .det-grid b { color:var(--ink); font-weight:600; }
+  .det-sec { font-size:12px; color:var(--ink-3); margin:12px 0 6px; }
+  .det-desc { font-size:12.5px; color:var(--ink-2); background:rgba(255,255,255,.5); border:1px solid var(--hair-soft); border-radius:12px; padding:9px 12px; max-height:96px; overflow:auto; white-space:pre-wrap; }
+  .det-collab { font-size:12.5px; color:var(--ink-2); line-height:1.9; }
+
+  /* ---------- 批量操作 ---------- */
+  .ck {
+    width:20px; height:20px; border-radius:50%; flex:none; padding:0;
+    border:1.5px solid rgba(48,48,51,.25); background:rgba(255,255,255,.85);
+    color:transparent; font-size:11px; line-height:1; cursor:pointer;
+    display:flex; align-items:center; justify-content:center;
+    transition:background-color .2s var(--ease), color .2s var(--ease);
+  }
+  .ck:hover { border-color:var(--ink); }
+  .cap.sel { border-color:var(--peri); box-shadow:0 0 0 3px rgba(203,185,232,.4); }
+  .cap.sel .ck { background:var(--ink); border-color:var(--ink); color:#fff; }
+  .mini.danger { color:#b3453c; border-color:rgba(179,69,60,.35); }
+  .bbar {
+    position:fixed; left:50%; bottom:22px; z-index:45;
+    display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:center;
+    background:var(--glass); border:1px solid var(--glass-hi); border-radius:980px;
+    backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
+    padding:9px 14px; box-shadow:var(--shadow-m);
+    transform:translateX(-50%) translateY(90px); opacity:0; pointer-events:none;
+    transition:transform .35s var(--ease), opacity .35s var(--ease);
+    max-width:calc(100vw - 32px);
+  }
+  .bbar.on { transform:translateX(-50%) translateY(0); opacity:1; pointer-events:auto; }
+  .bbar #bb-n { font-size:13px; font-weight:600; margin-right:2px; }
+  .bbar .chips { display:none; gap:6px; }
+  .bbar .chips.on { display:flex; }
+  .pend summary:hover { color:var(--peri-ink); }
+  .mailacts { display:flex; gap:8px; flex-wrap:wrap; margin-top:4px; }
+  .composelink { display:inline-block; margin-top:12px; font-size:13px; color:var(--peri-ink); }
+
+  @media (max-width:860px) {
+    .rail { left:8px; right:8px; top:8px; bottom:auto; width:auto; flex-direction:row; padding:8px 10px; gap:6px; }
+    .rail-logo { margin:0 6px 0 0; }
+    .main { margin-left:0; padding-top:84px; }
+    .top { flex-direction:column; align-items:flex-start; gap:10px; }
+    .row { grid-template-columns:minmax(140px,2fr) 84px 56px minmax(80px,1fr); }
+    .cats, .who { display:none; }
+    .row.head span:nth-child(2), .row.head span:nth-child(6) { display:none; }
+    .acct .whoami { display:none; }
+    .mc-nums { gap:6px 14px; }
+  }
+</style>
+</head>
+<body>
+<nav class="rail">
+  <div class="rail-logo">✦</div>
+  <button class="railbtn on" data-view="lib" title="网红库"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 10h16M10 10v10"/></svg></button>
+  <button class="railbtn" data-view="yt" title="YouTube 挖掘"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M10.5 9.3l5 2.7-5 2.7z"/></svg></button>
+  <button class="railbtn" data-view="ins" title="INS 挖掘"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="12" rx="3"/><circle cx="12" cy="13" r="3.2"/><path d="M9.2 7l1.2-2h3.2l1.2 2"/></svg></button>
+  <button class="railbtn" data-view="tt" title="TikTok 挖掘"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 17.5V6.5l8-2v10"/><circle cx="7.3" cy="17.5" r="2.3"/><circle cx="15.3" cy="14.5" r="2.3"/></svg></button>
+  <div class="rail-gap"></div>
+  <button class="railbtn" data-view="mset" title="挖掘设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8.5h14M5 15.5h14"/><circle cx="9.5" cy="8.5" r="2"/><circle cx="14.5" cy="15.5" r="2"/></svg></button>
+  <button class="railbtn" data-view="me" title="个人信息设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="3.4"/><path d="M5.5 19c1.2-3 3.6-4.5 6.5-4.5s5.3 1.5 6.5 4.5"/></svg></button>
+</nav>
+
+<div class="main">
+  <header class="top">
+    <div>
+      <div class="crumb" id="crumb">KOL 网红库 / 网红库</div>
+      <h1 id="greet">你好。</h1>
+      <p class="sub" id="gsub">韩国 YouTube 达人｜实时读取，只读镜像</p>
+    </div>
+    <div class="acct" id="acct"></div>
+  </header>
+
+  <section class="view on" id="view-lib">
+  <div class="stats" id="stats"></div>
+
+  <div class="bar">
+    <input id="q" type="search" placeholder="搜名字 / 邮箱 / 垂类 / 挖掘人，空格分隔多个词" autocomplete="off">
+    <div class="chips" id="chips"></div>
+    <button class="chip" id="hc-btn">体检</button>
+    <button class="chip" id="ins-scan">INS 反查</button>
+    <button class="chip" id="q-ins">只看 INS</button>
+    <button class="chip" id="q-export">导出 CSV</button>
+  </div>
+
+  <div class="card" id="list"><div class="state">加载中…</div></div>
+
+  <div class="pager">
+    <button id="prev">上一页</button>
+    <span id="pageinfo"></span>
+    <button id="next">下一页</button>
+  </div>
+
+  <footer>数据源：Supabase · 未登录只读 · 登录后可改状态 / 补邮箱垂类 / 挖掘新达人，改动记操作人</footer>
+  </section>
+
+  <section class="view" id="view-yt">
+    <div class="setcard" style="max-width:760px">
+      <div class="fld"><label>关键词 <span class="tip" data-tip="韩语词，例：운동화 / 자취방 / 미니백；不知道搜什么就点下面垂类挑现成的">!</span></label><input id="mn-kw" placeholder="例：운동화 / 자취방 / 미니백" autocomplete="off"></div>
+      <div class="fld" id="mn-cats"><label>垂类预设词</label><div class="chips" id="mn-catchips"></div><div class="chips" id="mn-kwchips" style="margin-top:6px"></div></div>
+      <p class="mn-sum" id="mn-sum"></p>
+      <div class="err" id="mn-err"></div>
+      <div class="acts">
+        <button class="mini" id="mn-stop" style="display:none">停止</button>
+        <button class="mini solid" id="mn-run">开始挖掘</button>
+      </div>
+    </div>
+    <div class="mlog" id="mn-log"></div>
+    <div class="mres" id="mn-res"></div>
+  </section>
+
+  <section class="view" id="view-ins">
+    <div class="card ins-wrap">
+      <div class="ins-head"><b>INS 达人录入</b><span>在 INS App / 网页打开达人主页，把页面文字复制粘进来（昵称、粉丝数、简介、邮箱、链接都行），自动解析后一键入库，来源标 INS。</span></div>
+      <textarea id="ins-text" spellcheck="false" placeholder="粘贴示例：&#10;@mimi_daily&#10;미미 Mimi&#10;팔로워 1.2만 명&#10;서울 · 데일리룩 코디&#10;문의 mimi@example.com&#10;https://www.instagram.com/mimi_daily"></textarea>
+      <div class="ins-acts"><button class="mini" id="ins-parse">解析</button><button class="mini" id="ins-clear">清空</button></div>
+      <div class="ins-prev" id="ins-prev"></div>
+    </div>
+    <div class="card ins-wrap">
+      <div class="ins-head"><b>Google 挖生面孔</b><span>点一下复制搜索词，去 Google 粘贴搜索，能翻到被收录的韩国达人公开主页；看中了就回到上面录入。</span></div>
+      <div class="ins-qs" id="ins-qs"></div>
+    </div>
+  </section>
+
+  <section class="view" id="view-tt">
+    <div class="ph"><b>TikTok 挖掘</b><span>规划中：管道后续移植，先用 YouTube 挖掘。</span></div>
+  </section>
+
+  <section class="view" id="view-mset">
+    <div class="setcard">
+      <div class="mrow2">
+        <div class="fld"><label>订阅下限</label><input id="mn-min" type="number" value="3000"></div>
+        <div class="fld"><label>订阅上限</label><input id="mn-max" type="number" value="50000"></div>
+        <div class="fld"><label>搜索页数 <span class="tip" data-tip="每页 100 units；翻的是同一个关键词的第 2、3 页，结果不重样。想挖更多就调大">!</span></label><input id="mn-pages" type="number" value="2" min="1" max="4"></div>
+        <div class="fld"><label>同族变体数 <span class="tip" data-tip="0=只搜关键词本身。每个变体多花 100 units，且各变体结果重复多，默认不建议开">!</span></label><input id="mn-var" type="number" value="0" min="0" max="10"></div>
+      </div>
+      <p class="hint" id="mn-cost" style="margin:2px 0 0"></p>
+    </div>
+  </section>
+
+  <section class="view" id="view-me">
+    <div class="setcard">
+      <div class="fld"><label>YouTube API Key</label><input id="st-key" type="password" placeholder="AIza…" autocomplete="off"></div>
+      <div class="fld"><label>邮件署名</label><input id="st-sender" placeholder="如：알리익스프레스 艾薇"></div>
+      <div class="fld"><label>카카오톡 ID</label><input id="st-kkt" placeholder="如：aliexpress_kr"></div>
+      <p class="hint" style="margin:2px 0 12px">只存在你这台电脑的浏览器里，不上传任何服务器；换电脑要重填一次</p>
+      <div class="acts"><button class="mini solid" id="st-ok">保存</button></div>
+    </div>
+  </section>
+</div>
+
+<div class="mask" id="loginmask">
+  <div class="modal">
+    <h2>登录 <span class="tip" data-tip="用团队账号登录后可修改达人状态与资料">!</span></h2>
+    <div class="fld"><label>邮箱</label><input id="li-mail" type="email" autocomplete="username"></div>
+    <div class="fld"><label>密码</label><input id="li-pw" type="password" autocomplete="current-password"></div>
+    <div class="err" id="li-err"></div>
+    <div class="acts">
+      <button class="mx" id="li-cancel" title="关闭"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
+      <button class="mini solid" id="li-ok">登录</button>
+    </div>
+  </div>
+</div>
+
+<div class="mask" id="editmask">
+  <div class="modal">
+    <h2 id="ed-title">编辑达人 <span class="tip" data-tip="改动会立即写回数据库，并记下你的账号">!</span></h2>
+    <div class="fld"><label>状态</label><div class="seg" id="ed-seg"></div></div>
+    <div class="fld"><label>邮箱</label><input id="ed-mail"></div>
+    <div class="fld"><label>内容垂类</label><input id="ed-ccat"></div>
+    <div class="fld"><label>商业垂类</label><input id="ed-bcat"></div>
+    <div class="err" id="ed-err"></div>
+    <div class="acts">
+      <button class="mx" id="ed-cancel" title="关闭"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
+      <button class="mini solid" id="ed-ok">保存</button>
+    </div>
+  </div>
+</div>
+
+<div class="mask" id="healthmask">
+  <div class="modal" style="width:min(640px, calc(100vw - 40px))">
+    <h2>洗库体检 <span class="tip" data-tip="扫描全库：重复记录、缺邮箱/垂类/状态、超过90天没动静的「新发现」；删除前建议先导出一份 CSV 备份">!</span></h2>
+    <div id="hc-body"><div class="state">扫描中…</div></div>
+    <button class="mx" id="hc-close" title="关闭"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
+  </div>
+</div>
+
+<div class="mask" id="insmask">
+  <div class="modal" style="width:min(640px, calc(100vw - 40px))">
+    <h2>INS 反查 <span class="tip" data-tip="扫全库 YouTube 达人简介里的 instagram 链接，一键写进 INS 账号字段">!</span></h2>
+    <div id="ins-body"><div class="state">扫描中…</div></div>
+    <button class="mx" id="ins-close" title="关闭"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
+  </div>
+</div>
+
+<div class="mask" id="detmask">
+  <div class="modal" style="width:min(560px, calc(100vw - 40px))">
+    <div id="det-body"></div>
+    <div class="acts" id="det-acts" style="margin-top:14px"></div>
+    <button class="mx" id="det-close" title="关闭"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
+  </div>
+</div>
+
+<div class="mask" id="mailmask">
+  <div class="modal" style="width:min(600px, calc(100vw - 40px))">
+    <h2>BD 邮件草稿 <span class="tip" data-tip="纯模板生成，不消耗 AI 额度；正文可以直接改，改完再复制">!</span></h2>
+    <div class="fld"><label>收件人邮箱</label><input id="ml-to" placeholder="达人邮箱"></div>
+    <div class="fld"><label>邮件主题</label><input id="ml-subj"></div>
+    <div class="fld"><label>邮件正文</label><textarea id="ml-body" spellcheck="false"></textarea></div>
+    <div class="mailacts">
+      <button class="mini solid" id="ml-copyall">一键复制整封</button>
+      <button class="mini" id="ml-copyto">复制收件人</button>
+      <button class="mini" id="ml-copysubj">复制主题</button>
+      <button class="mini" id="ml-copybody">复制正文</button>
+      <button class="mini" id="ml-savemail">存档邮箱到库</button>
+    </div>
+    <a class="composelink" id="ml-go" href="#" target="_blank" rel="noopener">去阿里邮箱写信 →</a>
+    <div class="err" id="ml-err"></div>
+    <button class="mx" id="ml-close" title="关闭"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
+  </div>
+</div>
+
+<div class="bbar" id="bbar">
+  <span id="bb-n"></span>
+  <button class="mini" id="bb-status">改状态</button>
+  <span class="chips" id="bb-chips"></span>
+  <button class="mini danger" id="bb-out">淘汰</button>
+  <button class="mini" id="bb-mail">复制邮箱</button>
+  <button class="mini" id="bb-clear">取消选择</button>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  var URL = "https://webjrwzorxxlqrcrrnro.supabase.co";
+  var KEY = "sb_publishable_eUDicGLoUiNhPO04S6iz8g_UX_SkSCH";
+  var PAGE = 30;
+  var rows = [], view = [], page = 0, status = "全部";
+  var AUTH = null;
+  try { AUTH = JSON.parse(localStorage.getItem("kf_auth") || "null"); } catch (e) { AUTH = null; }
+  var editing = null, editStatus = null;
+
+  var STATUS_LIST = ["新发现", "已发邮件", "已引入", "已拒绝", "已淘汰"];
+  var STATUS_CLS = { "新发现":"s-new", "已发邮件":"s-mail", "已引入":"s-in", "已拒绝":"s-no", "已淘汰":"s-out" };
+
+  // 登录邮箱 → 对接人昵称；表没建/读不到时退回邮箱前缀，页面不报错
+  var NICKS = {};
+  function nickOf(mail) {
+    if (!mail) return "";
+    return NICKS[mail] || String(mail).split("@")[0];
+  }
+  function loadNicks() {
+    return fetch(URL + "/rest/v1/team_accounts?select=email,nick",
+                 { headers: { apikey: KEY, Authorization: "Bearer " + KEY } })
+      .then(function (r) { return r.ok ? r.json() : []; })
+      .then(function (d) {
+        (d || []).forEach(function (x) { if (x && x.email) NICKS[x.email] = x.nick || x.email; });
+      })
+      .catch(function () {});
+  }
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c];
+    });
+  }
+  function $(id) { return document.getElementById(id); }
+  function toast(msg) {
+    var t = $("toast");
+    t.textContent = msg;
+    t.classList.add("on");
+    clearTimeout(t._h);
+    t._h = setTimeout(function () { t.classList.remove("on"); }, 2600);
+  }
+
+  /* ---------- 登录 ---------- */
+  function authHeaders() {
+    return { apikey: KEY, Authorization: "Bearer " + AUTH.access_token };
+  }
+
+  /* ---------- YTS 履约联动：和 yts_demo 读同一张 collabs 表 ---------- */
+  var YTS = {};                        // channel_id -> [{plan_month, stage}]
+  function loadYtsFlow() {
+    // plan_month 非空 = 已正式合作流入YTS；没流入的不打标签
+    return fetch(URL + "/rest/v1/collabs?select=channel_id,plan_month,stage&plan_month=neq.&deleted=eq.false",
+      { headers: { apikey: KEY } })
+      .then(function (r) { return r.ok ? r.json() : []; })
+      .then(function (d) {
+        YTS = {};
+        d.forEach(function (c) {
+          if (!c.channel_id || !c.plan_month) return;
+          (YTS[c.channel_id] = YTS[c.channel_id] || []).push(c);
+        });
+        return d.length;
+      })
+      .catch(function () { return 0; });   // 拉不到就只是不显示标签，不影响挖掘
+  }
+  function ytsRows(cid) { return YTS[cid] || []; }
+  function ytsTag(cid) {
+    var a = ytsRows(cid);
+    if (!a.length) return "";
+    var closed = a.some(function (c) { return c.stage === "已完成"; });
+    var plan = a.map(function (c) { return c.plan_month; }).sort().pop();
+    return '<span class="ytag' + (closed ? " closed" : "") + '" title="' + esc(plan) + " · " +
+      (closed ? "已闭环" : "履约中") + '">' + (closed ? "✓ 已闭环" : "🚀 履约中") + "</span>";
+  }
+  function ytsTimeline() {            // 与 yts_demo 的 28 天闭环模板一致
+    function d(n) { var t = new Date(); t.setDate(t.getDate() + n);
+      return t.getFullYear() + "-" + pad2(t.getMonth() + 1) + "-" + pad2(t.getDate()); }
+    return [
+      { cn: "选品与采购", ko: "", from: d(0), to: d(3), done: false, note: "" },
+      { cn: "初稿交付", ko: "", from: d(4), to: d(12), done: false, note: "" },
+      { cn: "初稿反馈", ko: "", from: d(13), to: d(16), done: false, note: "" },
+      { cn: "终稿交付", ko: "", from: d(17), to: d(22), done: false, note: "" },
+      { cn: "视频上传", ko: "", from: d(23), to: d(28), done: false, note: "28天闭环deadline" }
+    ];
+  }
+  function nextMonth() {
+    var t = new Date(); t = new Date(t.getFullYear(), t.getMonth() + 1, 1);
+    return t.getFullYear() + "-" + pad2(t.getMonth() + 1);
+  }
+  async function flowToYts(r) {
+    var plan = prompt("上线月份（格式 2027-01）", nextMonth());
+    if (!plan) return;
+    plan = plan.trim();
+    if (!/^\d{4}-\d{2}$/.test(plan)) { toast("月份要写成 2027-01 这样"); return; }
+    var res = await fetch(URL + "/rest/v1/collabs", {
+      method: "POST",
+      headers: Object.assign({ Prefer: "return=representation" }, authHeaders()),
+      body: JSON.stringify({
+        channel_id: r.channel_id, channel_name: r.channel_name || "", channel_url: r.channel_url || "",
+        category: r.category || "", sales_category: r.sales_category || "",
+        subscribers: r.subscribers || 0, email: r.emails || "",
+        plan_month: plan, recruiter: AUTH ? nickOf(AUTH.email) : "", stage: "确认合作",
+        timeline: ytsTimeline(), deleted: false, price: 0, notes: ""
+      })
+    });
+    if (!res.ok) {
+      var t = await res.text();
+      throw new Error(/duplicate|23505/.test(t) ? plan + " 这个月已经有履约记录了" : "HTTP " + res.status);
+    }
+    (YTS[r.channel_id] = YTS[r.channel_id] || []).push({ plan_month: plan, stage: "确认合作" });
+    toast("已流入 YTS：" + (r.channel_name || r.channel_id) + " · " + plan);
+    paint();
+    if (DETREC && DETREC.channel_id === r.channel_id) {
+      $("det-acts").innerHTML = detActs(r);
+      loadCollabs(r.channel_id);
+    }
+  }
+  function renderAcct() {
+    document.body.classList.toggle("logged", !!AUTH);
+    var el = $("acct");
+    if (AUTH) {
+      el.innerHTML = '<span class="whoami" title="' + esc(AUTH.email) + '">' + esc(nickOf(AUTH.email)) + '</span><button class="mini" id="logout">退出</button>';
+      $("logout").onclick = function () {
+        AUTH = null;
+        localStorage.removeItem("kf_auth");
+        renderAcct(); paint();
+        toast("已退出，回到只读");
+      };
+    } else {
+      el.innerHTML = '<button class="mini solid" id="login">登录</button>';
+      $("login").onclick = function () {
+        $("li-err").textContent = "";
+        $("li-pw").value = "";
+        $("loginmask").classList.add("on");
+        setTimeout(function () { $("li-mail").focus(); }, 60);
+      };
+    }
+    renderGreet();
+  }
+  function doLogin() {
+    var mail = $("li-mail").value.trim(), pw = $("li-pw").value;
+    if (!mail || !pw) { $("li-err").textContent = "邮箱和密码都要填"; return; }
+    $("li-ok").disabled = true;
+    fetch(URL + "/auth/v1/token?grant_type=password", {
+      method: "POST",
+      headers: { apikey: KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ email: mail, password: pw })
+    }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+      .then(function (x) {
+        $("li-ok").disabled = false;
+        if (!x.ok || !x.d.access_token) { $("li-err").textContent = "登录失败：" + (x.d.error_description || x.d.msg || "账号或密码不对"); return; }
+        AUTH = { access_token: x.d.access_token, refresh_token: x.d.refresh_token, email: (x.d.user && x.d.user.email) || mail };
+        localStorage.setItem("kf_auth", JSON.stringify(AUTH));
+        $("loginmask").classList.remove("on");
+        renderAcct(); paint();
+        toast("已登录 " + nickOf(AUTH.email));
+      })
+      .catch(function (e) { $("li-ok").disabled = false; $("li-err").textContent = "网络错误：" + e.message; });
+  }
+  function tryRefresh() {
+    if (!AUTH || !AUTH.refresh_token) return Promise.resolve(false);
+    return fetch(URL + "/auth/v1/token?grant_type=refresh_token", {
+      method: "POST",
+      headers: { apikey: KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: AUTH.refresh_token })
+    }).then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d || !d.access_token) return false;
+        AUTH = { access_token: d.access_token, refresh_token: d.refresh_token || AUTH.refresh_token, email: AUTH.email };
+        localStorage.setItem("kf_auth", JSON.stringify(AUTH));
+        return true;
+      })
+      .catch(function () { return false; });
+  }
+
+  /* ---------- 编辑 ---------- */
+  function openEdit(r) {
+    editing = r;
+    editStatus = r.status || "新发现";
+    $("ed-title").textContent = r.channel_name || "编辑达人";
+    $("ed-mail").value = r.emails || "";
+    $("ed-ccat").value = r.content_category || "";
+    $("ed-bcat").value = r.category || "";
+    $("ed-err").textContent = "";
+    paintSeg();
+    $("editmask").classList.add("on");
+  }
+  function paintSeg() {
+    $("ed-seg").innerHTML = STATUS_LIST.map(function (s) {
+      return '<button class="chip' + (s === editStatus ? " on" : "") + '" data-s="' + s + '">' + s + "</button>";
+    }).join("");
+    $("ed-seg").onclick = function (ev) {
+      var b = ev.target.closest(".chip");
+      if (!b) return;
+      editStatus = b.dataset.s;
+      paintSeg();
+    };
+  }
+  function saveEdit(authRetried, auditRetried) {
+    var body = {
+      status: editStatus,
+      emails: $("ed-mail").value.trim(),
+      content_category: $("ed-ccat").value.trim(),
+      category: $("ed-bcat").value.trim()
+    };
+    if (!auditRetried) {
+      // 库里永远存邮箱（稳定主键），昵称只在显示时翻译，改昵称全站历史同步生效
+      body.last_edited_by = AUTH.email;
+      body.last_edited_at = new Date().toISOString();
+    }
+    $("ed-ok").disabled = true;
+    fetch(URL + "/rest/v1/influencers?channel_id=eq." + encodeURIComponent(editing.channel_id), {
+      method: "PATCH",
+      headers: Object.assign(authHeaders(), { "Content-Type": "application/json", Prefer: "return=representation" }),
+      body: JSON.stringify(body)
+    }).then(function (r) {
+      if (r.status === 401 && !authRetried) {
+        return tryRefresh().then(function (ok) {
+          if (!ok) throw new Error("登录过期，请重新登录");
+          return saveEdit(true, auditRetried);
+        });
+      }
+      // 门禁 SQL 没跑时库里没有审计列，去掉审计字段重试一次
+      if (r.status === 400 && !auditRetried) return saveEdit(authRetried, true);
+      if (!r.ok) return r.json().then(function (d) { throw new Error(d.message || ("HTTP " + r.status)); });
+      return r.json();
+    }).then(function (d) {
+      $("ed-ok").disabled = false;
+      if (d === undefined) return;
+      if (Array.isArray(d) && d[0]) {
+        for (var i = 0; i < rows.length; i++) {
+          if (rows[i].channel_id === d[0].channel_id) { rows[i] = Object.assign(rows[i], d[0]); break; }
+        }
+      }
+      $("editmask").classList.remove("on");
+      paint();
+      toast("已保存 · 操作人 " + AUTH.email);
+      if (editStatus === "已引入" && editing && !ytsRows(editing.channel_id).length) {
+        setTimeout(function () { toast("提醒：改状态不会自动进 YTS，点详情里的「流入YTS」才建履约记录"); }, 2200);
+      }
+    }).catch(function (e) {
+      $("ed-ok").disabled = false;
+      $("ed-err").textContent = "保存失败：" + e.message;
+    });
+  }
+
+  /* ---------- 读取与渲染 ---------- */
+  var SEL_FULL = "channel_id,channel_name,channel_url,subscribers,score_total,status,status_date,added_date,category,content_category,discovered_by,emails,last_checked,last_edited_by,last_edited_at,about_url,avg_views_30d,view_sub_ratio,recent_titles,notes,score_detail";
+  var SEL_BASE = "channel_id,channel_name,channel_url,subscribers,score_total,status,category,content_category,discovered_by,emails";
+  var SEL_INS = SEL_FULL + ",ins_username,source";
+  var NO_INS_COLS = false;
+
+  function load() {
+    var acc = [], p = 0;
+    // 门禁 SQL 还没跑时库里没有 last_edited_* / ins_* 列，PostgREST 会 400；先探一次再决定用哪套列
+    function pickSel() {
+      function probe(sel) {
+        return fetch(URL + "/rest/v1/influencers?select=" + encodeURIComponent(sel) + "&limit=1",
+                     { headers: { apikey: KEY, Authorization: "Bearer " + KEY } })
+          .then(function (r) { return r.ok ? sel : null; });
+      }
+      return probe(SEL_INS).then(function (s) {
+        if (s) return s;
+        NO_INS_COLS = true;
+        return probe(SEL_FULL).then(function (s2) { return s2 || SEL_BASE; });
+      });
+    }
+    function step(sel) {
+      return fetch(URL + "/rest/v1/influencers?select=" + encodeURIComponent(sel) +
+                   "&order=subscribers.desc&limit=1000&offset=" + (p * 1000),
+                   { headers: { apikey: KEY, Authorization: "Bearer " + KEY } })
+        .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+        .then(function (d) {
+          acc = acc.concat(d);
+          if (d.length === 1000 && p < 4) { p++; return step(sel); }
+          return acc;
+        });
+    }
+    Promise.all([pickSel().then(step), loadYtsFlow()]).then(function (res) {
+      rows = res[0];
+      buildChips();
+      renderStats();
+      apply();
+    }).catch(function (e) {
+      document.getElementById("list").innerHTML =
+        '<div class="state">读不到数据：' + esc(e.message) + "<br>检查网络或钥匙是否过期</div>";
+    });
+  }
+
+  function buildChips() {
+    var names = ["全部"].concat(STATUS_LIST);
+    var el = document.getElementById("chips");
+    el.innerHTML = names.map(function (n) {
+      return '<button class="chip' + (n === status ? " on" : "") + '" data-s="' + n + '">' + n + "</button>";
+    }).join("");
+    el.onclick = function (ev) {
+      var b = ev.target.closest(".chip");
+      if (!b) return;
+      status = b.dataset.s;
+      page = 0;
+      buildChips();
+      apply();
+    };
+  }
+
+  function renderStats() {
+    var n = rows.length;
+    var by = function (s) { return rows.filter(function (r) { return r.status === s; }).length; };
+    var subs = rows.reduce(function (a, r) { return a + (r.subscribers || 0); }, 0);
+    document.getElementById("stats").innerHTML =
+      "<div><b>" + n.toLocaleString() + "</b><span>库内达人</span></div>" +
+      "<div><b>" + by("新发现") + "</b><span>待联系</span></div>" +
+      "<div><b>" + by("已发邮件") + "</b><span>已发邮件</span></div>" +
+      "<div><b>" + by("已引入") + "</b><span>已引入</span></div>" +
+      "<div><b>" + (subs / 1e8).toFixed(2) + " 亿</b><span>订阅总量</span></div>";
+  }
+
+  function apply() {
+    var toks = document.getElementById("q").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    view = rows.filter(function (r) {
+      if (status !== "全部" && r.status !== status) return false;
+      if (INS_ONLY && !isIns(r)) return false;
+      if (!toks.length) return true;
+      var hay = [r.channel_name, r.channel_id, r.emails, r.category, r.content_category,
+                 r.ai_category, r.ai_content_category, r.discovered_by, r.description]
+        .map(function (x) { return x || ""; }).join(" ").toLowerCase();
+      return toks.every(function (t) { return hay.indexOf(t) >= 0; });
+    });
+    page = 0;
+    paint();
+  }
+
+  function exportCsv() {
+    if (!view.length) { toast("当前没有可导出的结果"); return; }
+    var cols = [
+      ["channel_name", "频道名"], ["channel_id", "频道ID"], ["channel_url", "链接"],
+      ["emails", "邮箱"], ["content_category", "内容分类"], ["ai_content_category", "AI内容分类"],
+      ["category", "带货分类"], ["ai_category", "AI带货分类"], ["subscribers", "订阅数"],
+      ["score_total", "评分"], ["status", "状态"], ["status_date", "状态日期"],
+      ["added_date", "入库日期"], ["discovered_by", "挖掘人"], ["description", "简介"]
+    ];
+    if (!NO_INS_COLS) cols.push(["ins_username", "INS账号"], ["source", "来源"]);
+    function cv(v) {
+      if (v == null) return "";
+      if (typeof v === "object") v = JSON.stringify(v);
+      v = String(v);
+      return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+    }
+    var csv = "\ufeff" + [cols.map(function (c) { return cv(c[1]); }).join(",")]
+      .concat(view.map(function (r) { return cols.map(function (c) { return cv(r[c[0]]); }).join(","); }))
+      .join("\r\n");
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    a.download = "网红库_" + new Date().toISOString().slice(0, 10) + ".csv";
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    toast("已导出 " + view.length + " 条（当前筛选结果）");
+  }
+  document.getElementById("q-export").onclick = exportCsv;
+
+  /* ---------- INS 反查 / 粘贴录入 ---------- */
+  function isIns(r) { return !!(r && (r.source === "instagram" || String(r.channel_id || "").indexOf("IG_") === 0)); }
+
+  function parseInsText(t) {
+    t = String(t || "");
+    var out = { handle: "", name: "", followers: 0, email: "", bio: "" };
+    var m = t.match(/instagram\.com\/([A-Za-z0-9_.]{2,30})/i);
+    if (m) out.handle = m[1].replace(/\.+$/, "");
+    if (!out.handle) { m = t.match(/@\s*([A-Za-z0-9_.]{2,30})/); if (m) out.handle = m[1].replace(/\.+$/, ""); }
+    var em = t.match(EMAIL_RE);
+    if (em) out.email = em[0];
+    var mult = { "만": 10000, "천": 1000, "k": 1000, "K": 1000, "m": 1000000, "M": 1000000 };
+    var fm = t.match(/([\d][\d.,]*)\s*(만|천|k|K|m|M)?\s*명?\s*(팔로워|followers|follower)/i) ||
+             t.match(/(팔로워|followers)\s*[:：]?\s*([\d][\d.,]*)\s*(만|천|k|K|m|M)?/i);
+    if (fm) {
+      var numStr, suf;
+      if (fm[3] && /팔로워|follower/i.test(fm[3])) { numStr = fm[1]; suf = fm[2]; }
+      else { numStr = fm[2]; suf = fm[3]; }
+      var n = parseFloat(String(numStr).replace(/,/g, ""));
+      if (!isNaN(n)) out.followers = Math.round(n * (mult[suf || ""] || 1));
+    }
+    var lines = t.split(/\n+/).map(function (s) { return s.trim(); }).filter(Boolean);
+    var bioLines = [];
+    for (var i = 0; i < lines.length; i++) {
+      var L = lines[i];
+      if (em && L.indexOf(em[0]) >= 0) continue;
+      if (/instagram\.com\//i.test(L)) continue;
+      if (L.replace(/^@/, "").replace(/\.+$/, "") === out.handle && out.handle) continue;
+      if (/[\d]/.test(L) && /팔로워|followers/i.test(L)) continue;
+      if (!out.name) { out.name = L.replace(/^@/, ""); continue; }
+      bioLines.push(L);
+    }
+    out.bio = bioLines.join(" ").slice(0, 300);
+    return out;
+  }
+
+  var INS_CUR = null;
+  function renderInsPrev() {
+    var el = $("ins-prev");
+    if (!INS_CUR) { el.classList.remove("on"); el.innerHTML = ""; return; }
+    var p = INS_CUR;
+    el.classList.add("on");
+    el.innerHTML = '<div class="hrow"><a>' + esc(p.handle ? "@" + p.handle : "(没解析到账号)") + "</a>" +
+      '<span class="hwhy">' + esc(p.name || "没解析到昵称") + " · 粉丝 " + fmtSubs(p.followers) + (p.email ? " · " + esc(p.email) : "") + "</span>" +
+      '<button class="mini" id="ins-save"' + (p.handle ? "" : " disabled") + ">入库</button></div>" +
+      (p.bio ? '<div class="hrow"><span class="hwhy">简介：' + esc(p.bio) + "</span></div>" : "");
+  }
+  $("ins-parse").onclick = function () {
+    INS_CUR = parseInsText($("ins-text").value);
+    if (!INS_CUR.handle) toast("没找到 INS 账号：粘贴内容里要有 @账号 或 instagram.com/账号 链接");
+    renderInsPrev();
+  };
+  $("ins-clear").onclick = function () { $("ins-text").value = ""; INS_CUR = null; renderInsPrev(); };
+  $("ins-prev").onclick = async function (ev) {
+    if (!ev.target.closest("#ins-save")) return;
+    if (!INS_CUR || !INS_CUR.handle) return;
+    var rec = {
+      channel_id: "IG_" + INS_CUR.handle, channel_name: INS_CUR.name || INS_CUR.handle,
+      channel_url: "https://www.instagram.com/" + INS_CUR.handle + "/",
+      subscribers: INS_CUR.followers || 0, emails: INS_CUR.email ? [INS_CUR.email] : [],
+      description: INS_CUR.bio
+    };
+    var over = NO_INS_COLS ? {} : { source: "instagram", ins_username: INS_CUR.handle };
+    try {
+      var res = await insertInfluencer(rec, over);
+      toast(res === "revived" ? "已复活旧记录" : res === "dup" ? "库里已有这个账号" : "已入库 @" + INS_CUR.handle);
+      $("ins-text").value = ""; INS_CUR = null; renderInsPrev();
+      load();
+    } catch (e) { toast("入库失败：" + e.message); }
+  };
+
+  var INS_QUERIES = [
+    "site:instagram.com 코디 룩북",
+    "site:instagram.com 데일리룩 추천",
+    "site:instagram.com 자취 브이로그",
+    "site:instagram.com 올리브영 추천",
+    "site:instagram.com 다이소 꿀템",
+    "site:instagram.com 신발 리뷰"
+  ];
+  function renderInsQs() {
+    $("ins-qs").innerHTML = INS_QUERIES.map(function (q, i) {
+      return '<button class="chip" data-q="' + i + '">' + esc(q.replace("site:instagram.com ", "")) + "</button>";
+    }).join("");
+  }
+  $("ins-qs").onclick = function (ev) {
+    var b = ev.target.closest(".chip");
+    if (!b) return;
+    copyText(INS_QUERIES[+b.dataset.q]);
+    toast("已复制，去 Google 粘贴搜索");
+  };
+
+  var INS_HITS = [];
+  function insSqlHint() {
+    $("ins-body").innerHTML = '<div class="state">库里还没有 ins_username / source 两列。<br>到 Supabase → SQL Editor 粘贴运行这两行，再重新点一次「INS 反查」：<br>alter table public.influencers add column if not exists ins_username text;<br>alter table public.influencers add column if not exists source text default \'youtube\';</div>';
+  }
+  function openInsScan() {
+    $("insmask").classList.add("on");
+    $("ins-body").innerHTML = '<div class="state">扫描中…</div>';
+    if (NO_INS_COLS) {
+      // 列可能是开页之后才加的：当场再探一次，加过了就直接扫
+      fetch(URL + "/rest/v1/influencers?select=" + encodeURIComponent(SEL_INS) + "&limit=1",
+            { headers: { apikey: KEY, Authorization: "Bearer " + KEY } })
+        .then(function (r) {
+          if (r.ok) { NO_INS_COLS = false; scanInsNow(); }
+          else insSqlHint();
+        });
+      return;
+    }
+    scanInsNow();
+  }
+  function scanInsNow() {
+    INS_HITS = [];
+    var reUrl = /instagram\.com\/([A-Za-z0-9_.]{2,30})/i;
+    var reKw = /(?:인스타|ins|ig)\s*[:：]\s*@?([A-Za-z0-9_.]{2,30})/i;
+    rows.forEach(function (r) {
+      if (isIns(r)) return;
+      var m = (r.description || "").match(reUrl) || (r.description || "").match(reKw);
+      var h = m && m[1].replace(/\.+$/, "");
+      if (h && h.toLowerCase() !== String(r.ins_username || "").toLowerCase().replace(/^@/, "")) INS_HITS.push({ cid: r.channel_id, name: r.channel_name, h: h });
+    });
+    renderInsScan();
+  }
+  function renderInsScan() {
+    var el = $("ins-body");
+    el.innerHTML = '<div class="hrow"><span class="hwhy">' +
+      (INS_HITS.length ? "发现 " + INS_HITS.length + " 个 YouTube 达人简介里挂了 INS 账号" : "现有简介里没发现 INS 链接（库里没存简介，点右边按钮现拉）") + "</span>" +
+      '<button class="mini" id="ins-write"' + (INS_HITS.length ? "" : " disabled") + ">一键写入</button>" +
+      '<button class="mini" id="ins-bf">拉 YouTube 简介反查</button></div>' +
+      INS_HITS.map(function (x) {
+        return '<div class="hrow"><a>' + esc(x.name || x.cid) + '</a><span class="hwhy">@' + esc(x.h) + "</span></div>";
+      }).join("");
+  }
+  async function runInsBackfill() {
+    var key = (lsGet("kf_yt_key") || "").trim();
+    if (!key) { toast("先到「个人信息设置」填 YouTube API Key"); return; }
+    var todo = rows.filter(function (r) { return !isIns(r) && String(r.channel_id || "").indexOf("UC") === 0 && !r.ins_username; });
+    if (!todo.length) { toast("没有待反查的 YouTube 频道"); return; }
+    var btn = $("ins-bf");
+    if (btn) { btn.disabled = true; btn.textContent = "拉简介 0/" + todo.length; }
+    var reUrl = /instagram\.com\/([A-Za-z0-9_.]{2,30})/i;
+    var reKw = /(?:인스타|ins|ig)\s*[:：]\s*@?([A-Za-z0-9_.]{2,30})/i;
+    var seenCid = {};
+    INS_HITS.forEach(function (x) { seenCid[x.cid] = 1; });
+    for (var i = 0; i < todo.length; i += 50) {
+      var chunk = todo.slice(i, i + 50);
+      try {
+        var r = await fetch(YT_BASE + "/channels?part=snippet&id=" + encodeURIComponent(chunk.map(function (x) { return x.channel_id; }).join(",")) + "&key=" + encodeURIComponent(key));
+        if (!r.ok) continue;
+        var d = await r.json();
+        (d.items || []).forEach(function (it) {
+          var desc = (it.snippet || {}).description || "";
+          var m = desc.match(reUrl) || desc.match(reKw);
+          var h = m && m[1].replace(/\.+$/, "");
+          if (!h || seenCid[it.id]) return;
+          var row = rowOf(it.id);
+          if (!row) return;
+          if (h.toLowerCase() === String(row.ins_username || "").toLowerCase().replace(/^@/, "")) return;
+          seenCid[it.id] = 1;
+          INS_HITS.push({ cid: it.id, name: (it.snippet || {}).title || row.channel_name, h: h });
+        });
+      } catch (e) {}
+      if (btn) btn.textContent = "拉简介 " + Math.min(i + 50, todo.length) + "/" + todo.length;
+    }
+    renderInsScan();
+    toast("反查完成：新发现 " + INS_HITS.length + " 个 INS 账号，消耗约 " + Math.ceil(todo.length / 50) + " units");
+  }
+  $("ins-scan").onclick = openInsScan;
+  var INS_ONLY = false;
+  $("q-ins").onclick = function () {
+    INS_ONLY = !INS_ONLY;
+    $("q-ins").classList.toggle("on", INS_ONLY);
+    apply();
+  };
+  $("ins-close").onclick = function () { $("insmask").classList.remove("on"); };
+  $("insmask").onclick = function (ev) { if (ev.target === $("insmask")) $("insmask").classList.remove("on"); };
+  $("ins-body").onclick = async function (ev) {
+    if (ev.target.closest("#ins-bf")) { await runInsBackfill(); return; }
+    var btn = ev.target.closest("#ins-write");
+    if (!btn) return;
+    btn.disabled = true;
+    var done = 0;
+    for (var i = 0; i < INS_HITS.length; i++) {
+      try {
+        await patchRow(INS_HITS[i].cid, { ins_username: INS_HITS[i].h });
+        done++;
+        var rr = rowOf(INS_HITS[i].cid);
+        if (rr) rr.ins_username = INS_HITS[i].h;
+      } catch (e) {}
+    }
+    toast("已写入 " + done + " 个 INS 账号");
+    INS_HITS = [];
+    renderInsScan();
+    paint();
+  };
+
+  /* ---------- 洗库体检 ---------- */
+  function openHealth() {
+    $("healthmask").classList.add("on");
+    renderHealth();
+  }
+  function healthScan() {
+    var byId = {};
+    rows.forEach(function (r) {
+      var k = r.channel_id || ("(无ID)" + (r.channel_name || ""));
+      (byId[k] = byId[k] || []).push(r);
+    });
+    var dupGroups = Object.keys(byId).filter(function (k) { return byId[k].length > 1; });
+    var miss = [], zombie = [];
+    var cut = new Date(Date.now() - 90 * 864e5);
+    function d(s) { return s ? new Date(String(s).replace(" ", "T")) : null; }
+    rows.forEach(function (r) {
+      var w = [];
+      if (!r.emails) w.push("缺邮箱");
+      if (!r.content_category && !r.ai_content_category) w.push("缺内容垂类");
+      if (!r.category && !r.ai_category) w.push("缺带货分类");
+      if (!r.status) w.push("缺状态");
+      if (w.length) miss.push({ r: r, why: w.join("、") });
+      if (r.status === "新发现") {
+        var t = d(r.last_checked) || d(r.status_date) || d(r.added_date);
+        if (t && t < cut) zombie.push({ r: r, why: "入库后 " + Math.floor((Date.now() - t.getTime()) / 864e5) + " 天无动静" });
+      }
+    });
+    return { byId: byId, dupGroups: dupGroups, miss: miss, zombie: zombie };
+  }
+  function renderHealth() {
+    var h = healthScan(), parts = [], nIssues = 0;
+    function link(r) {
+      return '<a href="' + esc(r.channel_url || "#") + '" target="_blank" rel="noopener">' + esc(r.channel_name || r.channel_id || "(无名)") + "</a>";
+    }
+    function rowHtml(r, why) {
+      return '<div class="hrow">' + link(r) + '<span class="hwhy">' + esc(why) + "</span>" +
+        '<button class="mini" data-fix="' + esc(r.channel_id || "") + '">补齐</button>' +
+        '<button class="mini danger" data-del="' + esc(r.channel_id || "") + '">删除</button></div>';
+    }
+    if (h.dupGroups.length) {
+      var rowsHtml = [];
+      h.dupGroups.forEach(function (k) {
+        var g = h.byId[k];
+        g.forEach(function (r, i) {
+          rowsHtml.push(rowHtml(r, "频道ID重复（共 " + g.length + " 条）" + (i === 0 ? " · 建议保留这条、删其余" : "")));
+        });
+      });
+      nIssues += h.dupGroups.length;
+      parts.push('<div class="hsec"><b>① 重复记录 · ' + h.dupGroups.length + " 组</b>" + rowsHtml.join("") + "</div>");
+    }
+    if (h.miss.length) {
+      nIssues += h.miss.length;
+      parts.push('<div class="hsec"><b>② 缺关键字段 · ' + h.miss.length + " 条</b>" +
+        h.miss.map(function (x) { return rowHtml(x.r, x.why); }).join("") + "</div>");
+    }
+    if (h.zombie.length) {
+      nIssues += h.zombie.length;
+      parts.push('<div class="hsec"><b>③ 长期无动静（90天+） · ' + h.zombie.length + " 条</b>" +
+        h.zombie.map(function (x) { return rowHtml(x.r, x.why); }).join("") + "</div>");
+    }
+    $("hc-body").innerHTML = parts.length
+      ? parts.join("") + '<div class="hok">共 ' + nIssues + ' 个问题 · 删除前建议先点「导出 CSV」备份</div>'
+      : '<div class="hok">库很干净，没发现重复 / 缺字段 / 僵尸记录</div>';
+  }
+  $("hc-body").onclick = async function (ev) {
+    var fix = ev.target.closest("[data-fix]"), del = ev.target.closest("[data-del]");
+    if (fix) {
+      var r = rowOf(fix.dataset.fix);
+      if (r) openEdit(r);
+      return;
+    }
+    if (del) {
+      var cid = del.dataset.del;
+      var r2 = rowOf(cid);
+      if (!AUTH) { toast("删除需要登录"); return; }
+      if (!cid) { toast("该记录没有频道ID，暂不能在线删除"); return; }
+      var dupN = rows.filter(function (x) { return x.channel_id === cid; }).length;
+      var name = (r2 && r2.channel_name) || cid;
+      if (!confirm("确定删除「" + name + "」？" + (dupN > 1 ? "（该频道ID共 " + dupN + " 条重复记录，会一起删掉）" : "") + "\n删除后无法恢复，建议先导出一份 CSV 备份。")) return;
+      del.disabled = true;
+      try {
+        await deleteRow(cid);
+        rows = rows.filter(function (x) { return x.channel_id !== cid; });
+        renderStats(); apply(); renderHealth();
+        toast("已删除 " + name + (dupN > 1 ? "（共 " + dupN + " 条）" : ""));
+      } catch (e) {
+        del.disabled = false;
+        toast("删除失败：" + e.message);
+      }
+    }
+  };
+  async function deleteRow(cid) {
+    function go() {
+      return fetch(URL + "/rest/v1/influencers?channel_id=eq." + encodeURIComponent(cid), {
+        method: "DELETE", headers: authHeaders()
+      });
+    }
+    var r = await go();
+    if (r.status === 401) {
+      var ok = await tryRefresh();
+      if (!ok) throw new Error("登录过期，请重新登录");
+      r = await go();
+    }
+    if (!r.ok) {
+      var d = await r.json().catch(function () { return {}; });
+      throw new Error(d.message || ("HTTP " + r.status));
+    }
+  }
+  $("hc-btn").onclick = openHealth;
+  $("hc-close").onclick = function () { $("healthmask").classList.remove("on"); };
+  $("healthmask").onclick = function () { $("healthmask").classList.remove("on"); };
+  $("healthmask").querySelector(".modal").onclick = function (ev) { ev.stopPropagation(); };
+
+  /* ---------- 达人详情胶囊弹窗 ---------- */
+  var DETREC = null;
+  function openDet(r) {
+    DETREC = r;
+    var cat = r.content_category || r.ai_content_category || "—";
+    var biz = r.category || r.ai_category || "—";
+    $("det-body").innerHTML =
+      '<div class="det-head">' + avaHtml(r) +
+      '<div><a href="' + esc(r.channel_url || "#") + '" target="_blank" rel="noopener">' + esc(r.channel_name || "(无名)") + "</a>" +
+      '<div style="margin-top:5px"><span class="pill ' + (STATUS_CLS[r.status] || "s-out") + '">' + esc(r.status || "—") + "</span></div></div></div>" +
+      '<div class="det-grid">' +
+      "<div>粉丝 <b>" + (r.subscribers || 0).toLocaleString() + "</b></div>" +
+      "<div>评分 <b>" + esc(r.score_total == null ? "-" : r.score_total) + "</b></div>" +
+      "<div>内容垂类 <b>" + esc(cat) + "</b></div>" +
+      "<div>带货垂类 <b>" + esc(biz) + "</b></div>" +
+      "<div>状态日期 <b>" + esc(String(r.status_date || "—").slice(0, 10)) + "</b></div>" +
+      "<div>入库日期 <b>" + esc(String(r.added_date || "—").slice(0, 10)) + "</b></div>" +
+      "<div>挖掘人 <b>" + esc(r.discovered_by || "—") + "</b></div>" +
+      "<div>最后编辑 <b>" + esc(nickOf(r.last_edited_by) || "—") + (r.last_edited_at ? " · " + esc(String(r.last_edited_at).slice(5, 10)) : "") + "</b></div>" +
+      "</div>" +
+      '<div class="det-sec">邮箱</div><div class="det-desc" style="max-height:none;white-space:normal;word-break:break-all">' + esc(r.emails || "未公开") + "</div>" +
+      (r.description ? '<div class="det-sec">简介</div><div class="det-desc">' + esc(r.description) + "</div>" : "") +
+      '<div class="det-sec">YTS 合作历史</div><div class="det-collab" id="det-collab">读取中…</div>';
+    $("det-acts").innerHTML = detActs(r);
+    $("detmask").classList.add("on");
+    loadCollabs(r.channel_id);
+  }
+  function detActs(r) {
+    var acts = [];
+    if (r.emails) acts.push('<button class="mini solid" data-dact="mail">生成BD邮件</button>');
+    acts.push('<button class="mini" data-dact="edit">编辑</button>');
+    if (!ytsRows(r.channel_id).length) {
+      acts.push('<button class="mini solid" data-dact="toyts" title="在 YTS 系统里建一条履约记录">流入YTS</button>');
+    }
+    if (r.status === "已引入") acts.push('<button class="mini" data-dact="re">复投</button>');
+    if (r.status !== "已淘汰" && r.status !== "已拒绝") acts.push('<button class="mini" data-dact="out">淘汰</button>');
+    return acts.join("");
+  }
+  async function loadCollabs(cid) {
+    var el = $("det-collab");
+    try {
+      var r = await fetch(URL + "/rest/v1/collabs?channel_id=eq." + encodeURIComponent(cid) + "&deleted=eq.false&order=plan_month.desc",
+        { headers: { apikey: KEY } });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      var d = await r.json();
+      el.innerHTML = d.length
+        ? d.map(function (c) { return esc(c.plan_month || "—") + " · " + esc(c.stage || c.status || "履约中") + (c.recruiter ? " · " + esc(nickOf(c.recruiter)) : ""); }).join("<br>")
+        : "无合作记录";
+    } catch (e) { el.textContent = "读不到合作记录"; }
+  }
+  $("det-acts").onclick = async function (ev) {
+    var b = ev.target.closest("[data-dact]");
+    if (!b || !DETREC) return;
+    var a = b.dataset.dact, r = DETREC;
+    if (a === "mail") { openMailRec(r); return; }
+    if (a === "edit") { openEdit(r); return; }
+    if (!AUTH) { toast("操作需要登录"); return; }
+    if (a === "toyts") {
+      try { await flowToYts(r); } catch (e) { toast("流入YTS失败：" + e.message); }
+      return;
+    }
+    if (a === "re") {
+      if (!confirm("复投「" + r.channel_name + "」？状态会改回「新发现」重新进入流转。")) return;
+      try {
+        await patchRow(r.channel_id, { status: "新发现", status_date: nowStr() });
+        toast("已复投：" + r.channel_name);
+        renderStats(); apply();
+        openDet(rowOf(r.channel_id) || r);
+      } catch (e) { toast("复投失败：" + e.message); }
+    }
+    if (a === "out") {
+      if (!confirm("淘汰「" + r.channel_name + "」？")) return;
+      try {
+        await patchRow(r.channel_id, { status: "已淘汰", status_date: nowStr() });
+        toast("已淘汰：" + r.channel_name);
+        renderStats(); apply();
+        openDet(rowOf(r.channel_id) || r);
+      } catch (e) { toast("淘汰失败：" + e.message); }
+    }
+  };
+  $("det-close").onclick = function () { $("detmask").classList.remove("on"); };
+  $("detmask").onclick = function () { $("detmask").classList.remove("on"); };
+  $("detmask").querySelector(".modal").onclick = function (ev) { ev.stopPropagation(); };
+
+  /* ---------- 批量操作 ---------- */
+  var SEL = {};
+  function updateBB() {
+    var n = Object.keys(SEL).length;
+    $("bb-n").textContent = n ? "已选 " + n + " 人" : "";
+    $("bbar").classList.toggle("on", n > 0);
+    if (!n) $("bb-chips").classList.remove("on");
+  }
+  async function batchPatch(st) {
+    if (!AUTH) { toast("操作需要登录"); return; }
+    var ids = Object.keys(SEL);
+    if (!ids.length) return;
+    var okN = 0, failN = 0;
+    for (var i = 0; i < ids.length; i++) {
+      try { await patchRow(ids[i], { status: st, status_date: nowStr() }); okN++; }
+      catch (e) { failN++; }
+    }
+    SEL = {};
+    renderStats(); apply(); updateBB();
+    toast("已把 " + okN + " 人改为「" + st + "」" + (failN ? "，" + failN + " 人失败" : ""));
+    if (st === "已引入") {
+      var pend = ids.filter(function (id) { return !ytsRows(id).length; });
+      if (pend.length) setTimeout(function () {
+        toast("提醒：改状态不会自动进 YTS。这 " + pend.length + " 人要点详情里的「流入YTS」才会建履约记录");
+      }, 2200);
+    }
+  }
+  $("bb-chips").innerHTML = STATUS_LIST.map(function (s) {
+    return '<button class="chip" data-bs="' + s + '">' + s + "</button>";
+  }).join("");
+  $("bb-status").onclick = function () { $("bb-chips").classList.toggle("on"); };
+  $("bb-chips").onclick = function (ev) {
+    var b = ev.target.closest("[data-bs]");
+    if (b) batchPatch(b.dataset.bs);
+  };
+  $("bb-out").onclick = function () {
+    var n = Object.keys(SEL).length;
+    if (!n) return;
+    if (!confirm("淘汰选中的 " + n + " 人？")) return;
+    batchPatch("已淘汰");
+  };
+  $("bb-mail").onclick = function () {
+    var mails = {};
+    Object.keys(SEL).forEach(function (cid) {
+      var r = rowOf(cid);
+      if (!r) return;
+      splitMails(r.emails).forEach(function (m) { mails[m.toLowerCase()] = m; });
+    });
+    var list = Object.keys(mails).map(function (k) { return mails[k]; });
+    if (!list.length) { toast("选中的达人没有公开邮箱"); return; }
+    copyText(list.join(", ")).then(function () { toast("已复制 " + list.length + " 个邮箱"); },
+      function (e) { toast("复制失败：" + e.message); });
+  };
+  $("bb-clear").onclick = function () { SEL = {}; updateBB(); paint(); };
+
+  var AVA = {};
+  try { AVA = JSON.parse(lsGet("kf_avatars") || "{}"); } catch (e) { AVA = {}; }
+  var AVA_BUSY = false;
+  function fmtSubs(n) {
+    n = n || 0;
+    if (n >= 1e8) return (n / 1e8).toFixed(1) + " 亿";
+    if (n >= 1e4) return (n / 1e4).toFixed(1) + " 万";
+    return String(n);
+  }
+  function avaHtml(r) {
+    var u = AVA[r.channel_id];
+    if (u) return '<img class="ava" src="' + esc(u) + '" alt="" loading="lazy">';
+    var name = r.channel_name || "?", h = 0;
+    for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 360;
+    return '<span class="ava lf" style="background:hsl(' + h + ',42%,60%)">' + esc(name.slice(0, 1)) + "</span>";
+  }
+  async function ensureAvatars(ids) {
+    var key = (lsGet("kf_yt_key") || "").trim();
+    var miss = ids.filter(function (id) { return id && id.indexOf("UC") === 0 && !(id in AVA); });
+    if (!miss.length || !key || AVA_BUSY) return;
+    AVA_BUSY = true;
+    var added = 0;
+    for (var i = 0; i < miss.length && i < 100; i += 50) {
+      var chunk = miss.slice(i, i + 50);
+      try {
+        var r = await fetch(YT_BASE + "/channels?part=snippet&id=" + encodeURIComponent(chunk.join(",")) + "&key=" + encodeURIComponent(key));
+        if (!r.ok) break;
+        var d = await r.json();
+        (d.items || []).forEach(function (it) {
+          var t = it.snippet && it.snippet.thumbnails && it.snippet.thumbnails.default;
+          AVA[it.id] = (t && t.url) || "";
+          added++;
+        });
+        chunk.forEach(function (id) { if (!(id in AVA)) { AVA[id] = ""; added++; } });
+      } catch (e) { break; }
+    }
+    lsSet("kf_avatars", JSON.stringify(AVA));
+    AVA_BUSY = false;
+    if (added) paint();
+  }
+
+  function paint() {
+    var total = Math.max(1, Math.ceil(view.length / PAGE));
+    if (page > total - 1) page = total - 1;
+    var slice = view.slice(page * PAGE, page * PAGE + PAGE);
+    var el = document.getElementById("list");
+    if (!slice.length) { el.innerHTML = '<div class="state">没有匹配的达人</div>'; }
+    else {
+      el.innerHTML = '<div class="caps">' + slice.map(function (r, i) {
+        return '<div class="cap' + (r.status === "已引入" ? " glow" : "") + (SEL[r.channel_id] ? " sel" : "") + '" data-cid="' + esc(r.channel_id) + '" style="animation-delay:' + Math.min(i * 12, 300) + 'ms">' +
+          '<button class="ck" data-ck="' + esc(r.channel_id) + '" title="选中">✓</button>' +
+          avaHtml(r) +
+          '<div class="cap-body"><div class="cap-name">' + (isIns(r) ? '<span class="srcb">INS</span>' : "") + '<span class="nm">' + esc(r.channel_name || "(无名)") + "</span>" + ytsTag(r.channel_id) + "</div>" +
+          '<div class="cap-cat">' + esc(r.content_category || r.ai_content_category || "无垂类") + "</div></div>" +
+          '<div class="cap-sub">' + fmtSubs(r.subscribers) + "</div></div>";
+      }).join("") + "</div>";
+      el.onclick = function (ev) {
+        var ck = ev.target.closest(".ck");
+        if (ck) {
+          var cid0 = ck.dataset.ck;
+          if (SEL[cid0]) delete SEL[cid0]; else SEL[cid0] = true;
+          updateBB(); paint();
+          return;
+        }
+        var c = ev.target.closest(".cap");
+        if (!c) return;
+        var r = rowOf(c.dataset.cid);
+        if (r) openDet(r);
+      };
+      ensureAvatars(slice.map(function (r) { return r.channel_id; }));
+    }
+    document.getElementById("pageinfo").textContent =
+      "第 " + (page + 1) + " / " + total + " 页 · 共 " + view.length + " 人";
+    document.getElementById("prev").disabled = page === 0;
+    document.getElementById("next").disabled = page >= total - 1;
+  }
+
+  /* ==========================================================
+     挖掘管道（从主站 youtube_api.py 逐字移植，口径一字不差）
+     纯逻辑段：不碰 DOM，可单独抽出做 node 对拍测试
+     ========================================================== */
+  /*==MINING-BEGIN==*/
+  var YT_BASE = "https://www.googleapis.com/youtube/v3";
+  var DAILY_LIMIT = 10000;
+
+  var MINING_DEFAULTS = {
+    min_subs: 3000, max_subs: 50000, days_active: 30, score_threshold: 45,
+    weights: { relevance: 50, data_health: 20, frequency: 15, commercial: 15 },
+    ai_min_relevance: 40,
+    dedup_rules: { onboarded_days: -1, rejected_days: 30, emailed_days: 7, discovered_days: 7, eliminated_days: 90 },
+    results_per_keyword: 100, window_days: 90,
+    shorts_mode: true, dual_order: true,
+    recall_mode: "channel", channel_results: 100,
+    variant_count: 0, extra_variants: "",
+    shop_gate: true, vertical_gate: true
+  };
+
+  var CATEGORY_KEYWORDS = {
+    "家居收纳": ["자취방", "원룸", "수납", "정리", "인테리어", "집꾸미기", "다이소", "방꾸미기", "혼자 사는", "작은 방", "살림", "정리정돈"],
+    "平价美妆": ["가성비 화장품", "학생 메이크업", "올리브영", "데일리 메이크업", "로드샵", "맑은 메이크업", "출근 메이크업", "화장품 추천", "선크림", "립", "파운데이션"],
+    "宿舍好物": ["대학생 필수템", "기숙사", "개강 준비물", "대학생 브이로그", "기숙사 꾸미기", "자취생"],
+    "通勤配件": ["직장인 가방", "출근 가방", "미니백", "통근룩", "왓츠인마이백", "가벼운 가방", "데일리백", "출근룩"],
+    "宠物用品": ["고양이", "강아지", "반려동물", "펫용품", "펫테리어", "집사", "냥이", "멍이"],
+    "学生用品": ["문구", "공부 브이로그", "필통", "아이패드 공부", "다이소 문구", "스터디", "공부템"]
+  };
+
+  var COMMERCIAL_KEYWORDS = ["협찬", "광고", "sponsored", "#ad", "제공", "체험단", "이벤트", "구매링크", "할인코드", "프로모션", "제휴"];
+  var PRODUCT_LINK_DOMAINS = ["coupang.com", "naver.com/shop", "smartstore.naver.com", "musinsa.com", "oliveyoung.co.kr", "yes24.com", "11st.co.kr", "gmarket.co.kr", "sivillage.com"];
+  var EMAIL_RE = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
+
+  var SHOP_WORDS = [
+    "쇼핑몰", "라이브쇼핑", "라이브 스트리밍 중", "【LIVE】", "라이브에서",
+    "초특가", "정사이즈", "착샷", "1+1", "무료배송", "입고", "재입고",
+    "쿠폰", "행사", "할인 프로모션", "구매링크", "스마트스토어", "official store",
+    "특가", "세일", "할인", "라이브방송", "라이브 예", "고퀄", "브랜드상품", "무배",
+    "창고", "도매", "수입 대행", "give away"
+  ];
+  var CREATOR_WORDS = [
+    "코디", "추천", "리뷰", "후기", "언박싱", "하울", "루틴", "꿀템", "셀프",
+    "스타일링", "브이로그", "일상", "ASMR", "시술", "강의", "팁"
+  ];
+
+  var VERTICAL_SYNONYMS = {
+    "운동화": ["sneaker", "sneakers", "스니커즈", "신발", "슈즈", "shoes", "러닝화", "워킹화", "조깅화", "등산화", "슈테크", "리셀", "드로우", "신발리뷰", "나이키", "아디다스", "뉴발란스", "아식스", "호카", "온러닝", "살로몬", "반스", "컨버스", "데상트", "미즈노", "브룩스"],
+    "네일": ["nail", "네일아트", "젤네일", "속눈썹", "페디큐어", "네일샵", "매니큐어"],
+    "화장품": ["makeup", "메이크업", "뷰티", "cosmetic", "스킨케어", "기초화장"],
+    "패션": ["fashion", "코디", "룩북", "스타일", "의류", "옷", "outfit", "데일리룩"],
+    "남성의류": ["남자", "남성", "남친룩", "맨즈", "의류", "옷", "코디", "패션", "fashion", "스타일", "룩북", "outfit", "데일리룩", "오오티디", "ootd"],
+    "여성의류": ["여자", "여성", "여친룩", "의류", "옷", "코디", "패션", "fashion", "스타일", "룩북", "outfit", "데일리룩", "오오티디", "ootd"],
+    "데일리룩": ["데일리", "daily", "코디", "룩북", "오오티디", "ootd", "outfit", "패션", "fashion", "스타일", "옷", "의류", "lookbook"],
+    "가방": ["bag", "백", "mini bag", "토트백", "크로스백", "백팩"],
+    "인테리어": ["interior", "집꾸미기", "홈스타일링", "가구", "소품", "방꾸미기"],
+    "반려동물": ["고양이", "강아지", "반려묘", "반려견", "펫", "집사", "냥이", "멍이"],
+    "문구": ["stationery", "필통", "다이어리", "스티커", "데스크", "공부"],
+    "자취방": ["자취", "원룸", "자취생", "혼자 사는", "미니멀"]
+  };
+
+  var SEARCH_VARIANTS = {
+    "운동화": ["스니커즈", "러닝화", "신발 리뷰", "슈테크", "나이키", "뉴발란스", "운동화 추천", "신발 언박싱", "호카", "아디다스"],
+    "네일": ["젤네일", "네일아트", "셀프 네일", "네일 추천", "네일 시술", "속눈썹", "네일 디자인", "올리브영 네일"],
+    "화장품": ["화장품 추천", "메이크업", "스킨케어", "화장품 리뷰", "올리브영 꿀템", "기초화장품", "데일리 메이크업", "색조 화장"],
+    "패션": ["코디 추천", "룩북", "데일리룩", "하울", "스타일링", "OOTD", "옷 추천", "쇼핑하울"],
+    "남성의류": ["남자 코디", "남친룩", "남성 패션", "맨즈 코디", "남자 옷 추천", "남자 스타일링", "남자 룩북", "남자 출근룩"],
+    "여성의류": ["여자 코디", "여친룩", "여성 패션", "데일리룩", "룩북", "옷 하울", "여자 스타일링", "출근룩"],
+    "데일리룩": ["데일리 코디", "룩북", "오오티디", "OOTD", "출근룩", "일상 코디", "코디 추천", "데일리 패션"],
+    "가방": ["미니백", "토트백", "크로스백", "백팩", "데일리백", "왓츠인마이백", "가방 추천", "가방 하울"],
+    "인테리어": ["집꾸미기", "방꾸미기", "원룸 인테리어", "홈스타일링", "가구 추천", "소품 추천", "자취방 꾸미기", "이사 브이로그"],
+    "반려동물": ["고양이", "강아지", "펫용품", "반려묘", "반려견", "집사 브이로그", "강아지 용품", "펫테리어"],
+    "문구": ["필통", "다이어리 꾸미기", "다이소 문구", "공부 브이로그", "문구 추천", "문구 언박싱", "데스크 꾸미기", "스티커"],
+    "자취방": ["원룸", "자취생", "자취 브이로그", "자취 꿀템", "혼자 사는"]
+  };
+  var GENERIC_VARIANT_SUFFIXES = ["리뷰", "추천", "언박싱", "후기", "꿀템"];
+
+  var YT_CATEGORY_NAMES = {
+    "1": "Film & Animation", "2": "Autos & Vehicles", "10": "Music",
+    "15": "Pets & Animals", "17": "Sports", "19": "Travel & Events",
+    "20": "Gaming", "22": "People & Blogs", "23": "Comedy",
+    "24": "Entertainment", "25": "News & Politics", "26": "Howto & Style",
+    "27": "Education", "28": "Science & Technology", "29": "Nonprofits & Activism"
+  };
+
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  function nowStr() { var d = new Date(); return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes()); }
+
+  function makeQuota() {
+    var day = nowStr().slice(0, 10), st = null;
+    try { st = JSON.parse(lsGet("kf_quota_day") || "null"); } catch (e) { st = null; }
+    if (!st || st.date !== day) st = { date: day, used: 0 };
+    return {
+      used: st.used, lastError: "",
+      persist: function () { lsSet("kf_quota_day", JSON.stringify({ date: day, used: this.used })); },
+      remaining: function () { return Math.max(0, DAILY_LIMIT - this.used); },
+      canAfford: function (n) { return this.remaining() >= n; },
+      consume: function (n) { this.used += n; this.persist(); }
+    };
+  }
+
+  function classifyError(code, info) {
+    var err = (info && info.error) || {};
+    var errors = (err.errors && err.errors.length) ? err.errors : [{}];
+    var reason = errors[0].reason || "", message = err.message || "";
+    if (code === 403) {
+      if (reason === "quotaExceeded" || reason === "dailyLimitExceeded") return "quota";
+      if (reason === "userRateLimitExceeded" || reason === "rateLimitExceeded") return "rate_limited";
+      if (reason === "accessNotGranted") return "这个 Key 还没开通 YouTube Data API v3，去 Google Cloud Console「API 和服务→库」里点启用";
+      if (reason === "ipRefererMismatch" || reason === "blocked" || reason === "forbidden") return "API Key 被 IP/域名 限制了，去 Google Cloud Console「凭据」里编辑这个 Key 放开限制";
+      return "访问被拒绝（" + (reason || code) + "），检查 Key 是否有效";
+    }
+    if (code === 400) {
+      if (String(message).toLowerCase().indexOf("key") >= 0) return "API Key 无效，检查一下是不是复制全了、有没有多余空格";
+      return "请求有误：" + (message || "参数问题");
+    }
+    if (code === 429) return "rate_limited";
+    if (code >= 500) return "server";
+    return "YouTube 接口异常（HTTP " + code + "），稍后再试";
+  }
+
+  async function ytGet(key, Q, path, params, cost, action) {
+    if (!Q.canAfford(cost)) { Q.lastError = "今日配额不足，换个 Key 或明天再试"; return null; }
+    var p = Object.assign({}, params, { key: key });
+    var qs = Object.keys(p).map(function (k) { return encodeURIComponent(k) + "=" + encodeURIComponent(p[k]); }).join("&");
+    for (var attempt = 0; attempt <= 2; attempt++) {
+      var resp = null;
+      try { resp = await fetch(YT_BASE + "/" + path + "?" + qs); }
+      catch (e) {
+        if (attempt < 2) { await sleep(1500 * (attempt + 1)); continue; }
+        Q.lastError = "网络不通（连不上 YouTube 接口），检查网络/代理后重试";
+        return null;
+      }
+      if (resp.status === 200) { Q.consume(cost); return await resp.json(); }
+      var info = null;
+      try { info = await resp.json(); } catch (e) { info = {}; }
+      var kind = classifyError(resp.status, info);
+      if (kind === "quota") {
+        Q.used = DAILY_LIMIT; Q.persist();
+        Q.lastError = "今日 YouTube 配额已用完（10,000 units），明天自动恢复，或换一个 API Key";
+        return null;
+      }
+      if (kind === "rate_limited" || kind === "server") {
+        if (attempt < 2) { await sleep(2000 * (attempt + 1)); continue; }
+        Q.lastError = "YouTube 接口限流或临时故障，稍等一两分钟再试";
+        return null;
+      }
+      Q.lastError = kind;
+      return null;
+    }
+    return null;
+  }
+
+  async function searchVideos(key, Q, keyword, opt) {
+    opt = opt || {};
+    var maxResults = opt.maxResults || 50, order = opt.order || "date";
+    var windowDays = opt.windowDays == null ? 60 : opt.windowDays, shortsOnly = !!opt.shortsOnly;
+    var publishedAfter = new Date(Date.now() - windowDays * 864e5).toISOString().replace(/\.\d{3}Z$/, "Z");
+    var results = [], seen = {}, pageToken = null;
+    while (results.length < maxResults) {
+      var params = {
+        part: "snippet", q: keyword, type: "video",
+        maxResults: Math.min(50, maxResults - results.length),
+        order: order, publishedAfter: publishedAfter,
+        regionCode: "KR", relevanceLanguage: "ko"
+      };
+      if (shortsOnly) params.videoDuration = "short";
+      if (pageToken) params.pageToken = pageToken;
+      var data = await ytGet(key, Q, "search", params, 100, "搜索: " + keyword);
+      if (!data) break;
+      (data.items || []).forEach(function (item) {
+        var sn = item.snippet || {}, thumbs = sn.thumbnails || {};
+        var vid = (item.id || {}).videoId;
+        if (!vid || seen[vid]) return;
+        seen[vid] = 1;
+        results.push({
+          video_id: vid, title: sn.title || "", channel_id: sn.channelId || "",
+          channel_name: sn.channelTitle || "", published_at: sn.publishedAt || "",
+          description: sn.description || "",
+          thumbnail_url: ((thumbs.medium || thumbs["default"] || {}).url) || ""
+        });
+      });
+      pageToken = data.nextPageToken;
+      if (!pageToken) break;
+    }
+    return results;
+  }
+
+  async function searchChannels(key, Q, keyword, maxResults, order) {
+    maxResults = maxResults || 50; order = order || "relevance";
+    var results = [], seen = {}, pageToken = null;
+    while (results.length < maxResults) {
+      var params = {
+        part: "snippet", q: keyword, type: "channel",
+        maxResults: Math.min(50, maxResults - results.length),
+        order: order, regionCode: "KR", relevanceLanguage: "ko"
+      };
+      if (pageToken) params.pageToken = pageToken;
+      var data = await ytGet(key, Q, "search", params, 100, "频道搜索: " + keyword);
+      if (!data) break;
+      (data.items || []).forEach(function (item) {
+        var cid = (item.id || {}).channelId;
+        if (!cid || seen[cid]) return;
+        seen[cid] = 1;
+        var sn = item.snippet || {};
+        results.push({ channel_id: cid, title: sn.title || "", description: sn.description || "" });
+      });
+      pageToken = data.nextPageToken;
+      if (!pageToken) break;
+    }
+    return results;
+  }
+
+  async function getChannels(key, Q, ids) {
+    var out = {};
+    if (!ids || !ids.length) return out;
+    for (var i = 0; i < ids.length; i += 50) {
+      var batch = ids.slice(i, i + 50);
+      var data = await ytGet(key, Q, "channels", { part: "snippet,statistics,contentDetails", id: batch.join(",") }, 1, "频道详情x" + batch.length);
+      if (!data) continue;
+      (data.items || []).forEach(function (item) {
+        var cid = item.id, stats = item.statistics || {}, sn = item.snippet || {};
+        var up = ((item.contentDetails || {}).relatedPlaylists || {}).uploads || "";
+        out[cid] = {
+          channel_id: cid, channel_name: sn.title || "",
+          channel_url: "https://www.youtube.com/channel/" + cid,
+          about_url: "https://www.youtube.com/channel/" + cid + "/about",
+          description: sn.description || "", country: sn.country || "",
+          created_at: sn.publishedAt || "", yt_category: sn.category || "",
+          subscribers: parseInt(stats.subscriberCount || 0, 10),
+          total_videos: parseInt(stats.videoCount || 0, 10),
+          total_views: parseInt(stats.viewCount || 0, 10),
+          uploads_playlist_id: up,
+          avatar_url: ((sn.thumbnails || {})["default"] || {}).url || ""
+        };
+      });
+    }
+    return out;
+  }
+
+  async function getRecentUploads(key, Q, playlistId, maxResults) {
+    if (!playlistId) return [];
+    var data = await ytGet(key, Q, "playlistItems", { part: "snippet,contentDetails", playlistId: playlistId, maxResults: maxResults || 10 }, 1, "最近上传");
+    if (!data) return [];
+    return (data.items || []).map(function (item) {
+      var sn = item.snippet || {}, thumbs = sn.thumbnails || {};
+      return {
+        video_id: (item.contentDetails || {}).videoId || "",
+        title: sn.title || "", published_at: sn.publishedAt || "",
+        description: sn.description || "",
+        thumbnail_url: ((thumbs.medium || thumbs["default"] || {}).url) || ""
+      };
+    });
+  }
+
+  async function getVideoStats(key, Q, ids) {
+    var out = {};
+    if (!ids || !ids.length) return out;
+    for (var i = 0; i < ids.length; i += 50) {
+      var batch = ids.slice(i, i + 50);
+      var data = await ytGet(key, Q, "videos", { part: "statistics,snippet", id: batch.join(",") }, 1, "视频数据x" + batch.length);
+      if (!data) continue;
+      (data.items || []).forEach(function (item) {
+        var stats = item.statistics || {}, sn = item.snippet || {};
+        out[item.id] = {
+          views: parseInt(stats.viewCount || 0, 10),
+          likes: parseInt(stats.likeCount || 0, 10),
+          comments: parseInt(stats.commentCount || 0, 10),
+          title: sn.title || "", tags: sn.tags || [],
+          description: sn.description || "",
+          category_id: String(sn.categoryId || "")
+        };
+      });
+    }
+    return out;
+  }
+
+  function extractEmails(texts) {
+    var seen = {};
+    (texts || []).forEach(function (t) {
+      if (!t) return;
+      var found = String(t).match(EMAIL_RE) || [];
+      found.forEach(function (e) {
+        e = e.toLowerCase();
+        if (["example", "test", "image", "photo"].some(function (s) { return e.indexOf(s) >= 0; })) return;
+        seen[e] = 1;
+      });
+    });
+    return Object.keys(seen);
+  }
+
+  function detectCommercial(descriptions, tagsList) {
+    var allText = (descriptions || []).join(" ").toLowerCase();
+    var allTags = (tagsList || []).map(function (t) { return (t || []).join(" "); }).join(" ").toLowerCase();
+    var combined = allText + " " + allTags;
+    var evidence = [];
+    COMMERCIAL_KEYWORDS.forEach(function (kw) { if (combined.indexOf(kw.toLowerCase()) >= 0) evidence.push(kw); });
+    PRODUCT_LINK_DOMAINS.forEach(function (d) { if (combined.indexOf(d) >= 0) evidence.push("商品链接(" + d + ")"); });
+    var score;
+    if (["협찬", "광고", "sponsored", "#ad"].some(function (k) { return evidence.indexOf(k) >= 0; })) score = 25;
+    else if (evidence.some(function (e) { return e.indexOf("商品链接") >= 0; })) score = 20;
+    else if (evidence.length) score = 15;
+    else score = 5;
+    return { has_commercial: evidence.length > 0, evidence: evidence.slice(0, 5), score: score };
+  }
+
+  function median(values) {
+    if (!values || !values.length) return 0;
+    var s = values.slice().sort(function (a, b) { return a - b; });
+    var mid = Math.floor(s.length / 2);
+    return s.length % 2 === 1 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+  }
+
+  async function verifyChannel(key, Q, info, cfg) {
+    var days = (cfg && cfg.days_active) || 30;
+    var uploads = await getRecentUploads(key, Q, info.uploads_playlist_id, 10);
+    if (!uploads.length) return null;
+    var latest = uploads[0].published_at;
+    var latestMs = Date.parse(latest);
+    var cutoff = Date.now() - days * 864e5;
+    if (latestMs < cutoff) return null;
+    var stats = await getVideoStats(key, Q, uploads.map(function (v) { return v.video_id; }).filter(Boolean));
+    var recentViews = [], allViews = [], rTitles = [], rDescs = [], rThumbs = [], rTags = [], rCats = [];
+    uploads.forEach(function (v) {
+      var pub = Date.parse(v.published_at), st = stats[v.video_id];
+      if (st) allViews.push(st.views);
+      if (pub >= cutoff && st) {
+        recentViews.push(st.views);
+        rTitles.push(v.title);
+        rDescs.push(st.description || "");
+        rTags.push(st.tags || []);
+        if (st.category_id) rCats.push(st.category_id);
+      }
+      rThumbs.push({ title: v.title, url: v.thumbnail_url, date: String(v.published_at).slice(0, 10) });
+    });
+    var avg = allViews.length ? Math.trunc(allViews.reduce(function (a, b) { return a + b; }, 0) / allViews.length) : 0;
+    var subs = info.subscribers;
+    var med = median(allViews);
+    var ratio = subs > 0 ? med / subs * 100 : 0;
+    var emails = extractEmails([info.description || ""].concat(rDescs));
+    var commercial = detectCommercial(rDescs, rTags);
+    var ytc = "";
+    if (rCats.length) {
+      var counts = {}, order = [];
+      rCats.forEach(function (c) { if (!(c in counts)) order.push(c); counts[c] = (counts[c] || 0) + 1; });
+      order.sort(function (a, b) { return counts[b] - counts[a]; });
+      ytc = order.slice(0, 3).map(function (c) { return (YT_CATEGORY_NAMES[c] || c) + "×" + counts[c]; }).join(" · ");
+    }
+    return Object.assign(info, {
+      last_upload: String(latest).slice(0, 10),
+      last_upload_days_ago: Math.floor((Date.now() - latestMs) / 864e5),
+      recent_uploads_count: uploads.length,
+      recent_video_count_30d: recentViews.length,
+      avg_views_30d: avg,
+      median_views: Math.trunc(med),
+      view_sub_ratio: Math.round(ratio * 10) / 10,
+      recent_titles: rTitles.slice(0, 5),
+      recent_thumbnails: rThumbs.slice(0, 5),
+      recent_descriptions: rDescs.slice(0, 5).map(function (d) { return String(d).slice(0, 300); }),
+      recent_tags: rTags.slice(0, 5),
+      yt_video_categories: ytc,
+      emails: emails,
+      commercial_history: commercial
+    });
+  }
+
+  function scoreChannel(info, cfg) {
+    cfg = cfg || MINING_DEFAULTS;
+    var w = Object.assign({}, MINING_DEFAULTS.weights, cfg.weights || {});
+    var s = {};
+    var rawRel = info.ai_relevance == null ? 50 : info.ai_relevance;
+    rawRel = Math.max(0, Math.min(100, Math.round(Number(rawRel))));
+    if (isNaN(rawRel)) rawRel = 50;
+    s.relevance_raw = rawRel;
+    s.relevance = Math.round(rawRel * w.relevance / 100);
+    var ratio = info.view_sub_ratio || 0, rawData;
+    if (ratio >= 10) rawData = 100; else if (ratio >= 5) rawData = 75; else if (ratio >= 2) rawData = 50; else if (ratio >= 1) rawData = 35; else rawData = 20;
+    s.data_health_raw = rawData;
+    s.data_health = Math.round(rawData * w.data_health / 100);
+    var rc = info.recent_video_count_30d || 0, rawFreq;
+    if (rc >= 4) rawFreq = 100; else if (rc === 3) rawFreq = 80; else if (rc === 2) rawFreq = 65; else if (rc === 1) rawFreq = 40; else rawFreq = 15;
+    s.frequency_raw = rawFreq;
+    s.frequency = Math.round(rawFreq * w.frequency / 100);
+    var rawSrc = ((info.commercial_history || {}).score) || 5;
+    var rawComm = Math.round(rawSrc / 25 * 100);
+    s.commercial_raw = rawComm;
+    s.commercial = Math.round(rawComm * w.commercial / 100);
+    var total = s.relevance + s.data_health + s.frequency + s.commercial;
+    var totalW = w.relevance + w.data_health + w.frequency + w.commercial;
+    if (totalW && totalW !== 100) total = Math.round(total * 100 / totalW);
+    s.total = total;
+    return s;
+  }
+
+  function shouldExclude(cid, dbRecords, cfg) {
+    cfg = cfg || MINING_DEFAULTS;
+    var rules = cfg.dedup_rules || MINING_DEFAULTS.dedup_rules;
+    var today = new Date();
+    for (var i = 0; i < (dbRecords || []).length; i++) {
+      var rec = dbRecords[i];
+      if (rec.channel_id !== cid) continue;
+      var status = rec.status || "新发现";
+      var dateStr = rec.status_date || rec.added_date || "";
+      if (!dateStr) return false;
+      var sd = new Date(String(dateStr).slice(0, 10) + "T00:00:00");
+      if (isNaN(sd.getTime())) return false;
+      var days = Math.floor((today - sd) / 864e5);
+      if (status === "已引入") { var l1 = rules.onboarded_days == null ? -1 : rules.onboarded_days; return l1 === -1 ? true : days < l1; }
+      if (status === "已拒绝") return days < (rules.rejected_days == null ? 30 : rules.rejected_days);
+      if (status === "已发邮件") return days < (rules.emailed_days == null ? 7 : rules.emailed_days);
+      if (status === "新发现") return days < (rules.discovered_days == null ? 7 : rules.discovered_days);
+      if (status === "已淘汰") { var l2 = rules.eliminated_days == null ? 90 : rules.eliminated_days; return l2 === -1 ? true : days < l2; }
+    }
+    return false;
+  }
+
+  function parseExtraVariants(raw) {
+    var out = {};
+    String(raw || "").split(";").forEach(function (chunk) {
+      var i = chunk.indexOf("=");
+      if (i < 0) return;
+      var k = chunk.slice(0, i).trim();
+      var vals = chunk.slice(i + 1).split("|").map(function (x) { return x.trim(); }).filter(Boolean);
+      if (k && vals.length) out[k] = vals;
+    });
+    return out;
+  }
+
+  function expandKeyword(keyword, cfg) {
+    cfg = cfg || MINING_DEFAULTS;
+    var kw = String(keyword || "").trim();
+    if (!kw) return [];
+    var n = parseInt(cfg.variant_count == null ? 0 : cfg.variant_count, 10);
+    if (isNaN(n)) n = 0;
+    var out = [kw];
+    if (n <= 0) return out;
+    var manual = parseExtraVariants(cfg.extra_variants || "");
+    var low = kw.toLowerCase();
+    var cands = [];
+    cands = cands.concat(manual[kw] || manual[low] || []);
+    var table = SEARCH_VARIANTS[kw] || SEARCH_VARIANTS[low];
+    var toks = kw.split(/\s+/).filter(Boolean);
+    if (table) {
+      cands = cands.concat(table);
+    } else if (toks.length > 1) {
+      var hit = null;
+      for (var i = 0; i < toks.length; i++) {
+        var t = toks[i];
+        if (SEARCH_VARIANTS[t] || SEARCH_VARIANTS[t.toLowerCase()] || manual[t] || manual[t.toLowerCase()]) { hit = [i, t]; break; }
+      }
+      if (hit) {
+        var syns = (manual[hit[1]] || manual[hit[1].toLowerCase()] || [])
+          .concat(SEARCH_VARIANTS[hit[1]] || SEARCH_VARIANTS[hit[1].toLowerCase()] || []);
+        syns.forEach(function (s) {
+          if (s.indexOf(" ") >= 0) return;
+          var swapped = toks.slice();
+          swapped[hit[0]] = s;
+          cands.push(swapped.join(" "));
+        });
+      }
+    } else {
+      GENERIC_VARIANT_SUFFIXES.forEach(function (sfx) { cands.push(kw + " " + sfx); });
+    }
+    var seen = {}; seen[low] = 1;
+    for (var j = 0; j < cands.length; j++) {
+      if (out.length > n) break;
+      var c = String(cands[j] || "").trim(), cl = c.toLowerCase();
+      if (!c || seen[cl]) continue;
+      seen[cl] = 1;
+      out.push(c);
+    }
+    return out;
+  }
+
+  function estimateSearchCost(cfg, keyword) {
+    cfg = cfg || MINING_DEFAULTS;
+    var nVar = parseInt(cfg.variant_count == null ? 0 : cfg.variant_count, 10);
+    if (isNaN(nVar)) nVar = 0;
+    nVar = Math.max(0, nVar);
+    if (keyword) nVar = Math.max(0, expandKeyword(keyword, cfg).length - 1);
+    var mode = String(cfg.recall_mode || "channel").toLowerCase();
+    var chanPages = Math.max(1, Math.ceil((cfg.channel_results == null ? 50 : cfg.channel_results) / 50));
+    var cost = 0;
+    if (mode === "both" || mode === "video") {
+      cost += Math.max(1, Math.ceil((cfg.results_per_keyword == null ? 100 : cfg.results_per_keyword) / 50)) * 100;
+      if (cfg.shorts_mode !== false) cost += 100;
+      if (cfg.dual_order !== false) cost += 100;
+    }
+    if (mode === "both" || mode === "channel") cost += chanPages * 100;
+    cost += nVar * chanPages * 100;
+    return cost;
+  }
+
+  function verticalRoots(keyword) {
+    var roots = {};
+    String(keyword || "").trim().split(/[\s\-/,]+/).forEach(function (tok) {
+      tok = tok.trim();
+      if (tok.length >= 2) {
+        roots[tok.toLowerCase()] = 1;
+        (VERTICAL_SYNONYMS[tok] || []).forEach(function (s) { roots[s.toLowerCase()] = 1; });
+      }
+    });
+    return Object.keys(roots);
+  }
+
+  function shopSignal(name, titles, description) {
+    var strong = ([name || ""].concat((titles || []).slice(0, 10).filter(Boolean))).join(" ").toLowerCase();
+    var hitShop = SHOP_WORDS.filter(function (w) { return strong.indexOf(w.toLowerCase()) >= 0; });
+    var hitCre = CREATOR_WORDS.filter(function (w) { return strong.indexOf(w.toLowerCase()) >= 0; });
+    var desc = String(description || "").toLowerCase();
+    var hitDesc = SHOP_WORDS.filter(function (w) { return desc.indexOf(w.toLowerCase()) >= 0; });
+    return [hitShop, hitCre, hitDesc];
+  }
+
+  function applyShopGate(info, titles) {
+    var flags = [];
+    var sig = shopSignal(info.channel_name || "", titles, info.description || "");
+    var hitShop = sig[0], hitCre = sig[1], hitDesc = sig[2];
+    if (hitShop.length >= 2 && hitCre.length <= 1) {
+      return { keep: false, why: "店铺/直播带货号（命中 " + hitShop.slice(0, 3).join("+") + "）", flags: flags };
+    }
+    if (hitShop.length >= 2) flags.push("疑似店铺（" + hitShop.slice(0, 3).join("+") + "，但达人词 " + hitCre.length + " 个，需人看）");
+    else if (hitDesc.length >= 3 && hitCre.length <= 1) flags.push("简介含促销话术（" + hitDesc.slice(0, 3).join("+") + "，需人看）");
+    var country = String(info.country || "").toUpperCase();
+    if (country && country !== "KR") flags.push("频道国家=" + country);
+    return { keep: true, why: "", flags: flags };
+  }
+
+  function applyVerticalGate(info, roots, titles, fromChannelSearch) {
+    if (!roots || !roots.length) return { keep: true, why: "", flags: [] };
+    var name = info.channel_name || "", desc = info.description || "";
+    var ident = (name + " " + desc).toLowerCase();
+    var nIdent = roots.filter(function (r) { return ident.indexOf(r) >= 0; }).length;
+    if (nIdent) return { keep: true, why: "", flags: [] };
+    var tl = (titles || []).slice(0, 10).filter(Boolean);
+    var nVid = tl.filter(function (t) { return roots.some(function (r) { return t.toLowerCase().indexOf(r) >= 0; }); }).length;
+    if (!desc.trim()) return { keep: true, why: "", flags: ["频道简介为空，无法判垂类（需人看）"] };
+    if (!fromChannelSearch && nVid <= 1) {
+      return { keep: false, why: "跑题号：频道身份不含垂类词，仅 " + nVid + " 条视频蹭到（同族词 " + roots.length + " 个全未命中）", flags: [] };
+    }
+    return { keep: true, why: "", flags: ["频道简介未提垂类词，" + nVid + " 条视频命中（需人看）"] };
+  }
+
+  function mergeVideos(base, extra) {
+    var seen = {};
+    base.forEach(function (v) { seen[v.video_id] = 1; });
+    var merged = base.slice();
+    extra.forEach(function (v) {
+      if (!seen[v.video_id]) { seen[v.video_id] = 1; merged.push(v); }
+    });
+    return merged;
+  }
+
+  async function searchAndVerify(key, Q, cfg, keyword, dbRecords, order, say, onHit, S) {
+    dbRecords = dbRecords || [];
+    function _say(m) { if (say) { try { say(m); } catch (e) {} } }
+    var minSubs = cfg.min_subs == null ? 3000 : cfg.min_subs;
+    var maxSubs = cfg.max_subs == null ? 50000 : cfg.max_subs;
+    var resultsPerKeyword = cfg.results_per_keyword == null ? 100 : cfg.results_per_keyword;
+    var windowDays = cfg.window_days == null ? 90 : cfg.window_days;
+    var shortsMode = cfg.shorts_mode !== false;
+    var dualOrder = cfg.dual_order !== false;
+    var shopGate = cfg.shop_gate !== false;
+    var verticalGate = cfg.vertical_gate !== false;
+    var recallMode = String(cfg.recall_mode || "channel").toLowerCase();
+    var channelResults = cfg.channel_results == null ? 50 : cfg.channel_results;
+    var doChannel = recallMode === "both" || recallMode === "channel";
+    var doVideo = recallMode === "both" || recallMode === "video";
+
+    var terms = expandKeyword(keyword, cfg);
+    var chanPages = Math.max(1, Math.ceil(channelResults / 50));
+    var rootVideoCost = 0;
+    if (doVideo) {
+      rootVideoCost = Math.max(1, Math.ceil(resultsPerKeyword / 50)) * 100;
+      if (shortsMode) rootVideoCost += 100;
+      if (dualOrder) rootVideoCost += 100;
+    }
+    if (terms.length > 1) {
+      _say("搜索词扩展成 " + terms.length + " 个（母词 ＋ " + (terms.length - 1) + " 个同族词）：" + terms.join(" ／ "));
+      _say("预计搜索配额 " + estimateSearchCost(cfg, keyword));
+    }
+
+    var chanHits = [], videos = [], perTerm = [];
+    for (var ti = 0; ti < terms.length; ti++) {
+      if (S && S.stop) { _say("已手动停止搜索"); break; }
+      var term = terms[ti], isRoot = ti === 0;
+      var need = chanPages * 100 + (isRoot ? rootVideoCost : 0);
+      if (!Q.canAfford(need)) { Q.lastError = Q.lastError || ("配额不足，只搜了前 " + ti + "/" + terms.length + " 个搜索词"); break; }
+      if (doChannel || !isRoot) {
+        _say("[" + (ti + 1) + "/" + terms.length + "] 按频道搜索「" + term + "」（" + (chanPages * 100) + " units）…");
+        var hits = await searchChannels(key, Q, term, channelResults);
+        chanHits = chanHits.concat(hits);
+        perTerm.push(term + "→" + hits.length + "频道");
+      }
+      if (doVideo && isRoot) {
+        _say("[" + (ti + 1) + "/" + terms.length + "] 按视频搜索母词「" + term + "」（最多 " + resultsPerKeyword + " 条）…");
+        videos = await searchVideos(key, Q, term, { maxResults: resultsPerKeyword, order: order, windowDays: windowDays });
+        var nRoot = videos.length;
+        if (shortsMode) {
+          var shorts = await searchVideos(key, Q, term, { maxResults: 50, order: order, windowDays: windowDays, shortsOnly: true });
+          videos = mergeVideos(videos, shorts);
+        }
+        if (dualOrder) {
+          var other = order === "date" ? "relevance" : "date";
+          var extra = await searchVideos(key, Q, term, { maxResults: 50, order: other, windowDays: windowDays });
+          videos = mergeVideos(videos, extra);
+        }
+        perTerm.push("＋" + (videos.length - nRoot) + "条(Shorts/双排序)");
+      }
+    }
+    if (!videos.length && !chanHits.length) return [];
+    if (perTerm.length) _say("各搜索词召回：" + perTerm.join("｜"));
+
+    // 召回期店铺筛：搜索摘要里店铺词就够判的直接剔除，省掉后面的 1+2 units/个
+    if (shopGate && chanHits.length) {
+      var nBefore = chanHits.length;
+      chanHits = chanHits.filter(function (c) {
+        return applyShopGate({ channel_name: c.title, description: c.description, country: "" }, []).keep;
+      });
+      if (chanHits.length < nBefore) {
+        _say("召回期店铺筛（0 units）：按搜索摘要直接剔除 " + (nBefore - chanHits.length) + " 个店铺/直播带货号");
+      }
+    }
+
+    var fromCS = {};
+    chanHits.forEach(function (c) { fromCS[c.channel_id] = 1; });
+    var titlesBy = {}, orderIds = [];
+    videos.forEach(function (v) {
+      if (!v.channel_id) return;
+      if (!titlesBy[v.channel_id]) { titlesBy[v.channel_id] = []; orderIds.push(v.channel_id); }
+      titlesBy[v.channel_id].push(v.title || "");
+    });
+    chanHits.forEach(function (c) {
+      if (!titlesBy[c.channel_id]) { titlesBy[c.channel_id] = []; orderIds.push(c.channel_id); }
+    });
+    var roots = verticalRoots(keyword);
+    var nChan = Object.keys(fromCS).length;
+    var nVideoOnly = orderIds.filter(function (c) { return !fromCS[c]; }).length;
+    _say("候选频道 " + orderIds.length + " 个（频道搜索 " + nChan + " ＋ 仅视频搜索捞到 " + nVideoOnly + "）｜垂类同族词 " + roots.length + " 个");
+
+    var ids = orderIds.filter(function (cid) { return cid && !shouldExclude(cid, dbRecords, cfg); });
+    if (!ids.length) { _say("候选全部已在库中（都在去重冷却期内），没有新面孔"); return []; }
+
+    _say("正在拉取 " + ids.length + " 个候选频道的资料…");
+    var channels = await getChannels(key, Q, ids);
+    var inBand = [];
+    Object.keys(channels).forEach(function (cid) {
+      var info = channels[cid];
+      if (minSubs <= info.subscribers && info.subscribers <= maxSubs) inBand.push(info);
+    });
+
+    var nOff = 0, nShop = 0, nFlag = 0;
+    var survivors = inBand;
+    if (verticalGate && roots.length) {
+      survivors = [];
+      for (var a = 0; a < inBand.length; a++) {
+        var info1 = inBand[a];
+        var g1 = applyVerticalGate(info1, roots, titlesBy[info1.channel_id] || [], !!fromCS[info1.channel_id]);
+        if (!g1.keep) { nOff++; continue; }
+        if (g1.flags.length) { info1.gate_flags = (info1.gate_flags || []).concat(g1.flags); nFlag++; }
+        survivors.push(info1);
+      }
+      _say("垂类闸门（0 units）：" + inBand.length + " → " + survivors.length + "，淘汰 " + nOff + " 个跑题号");
+    }
+    var candidates = survivors;
+    if (shopGate) {
+      candidates = [];
+      for (var b = 0; b < survivors.length; b++) {
+        var info2 = survivors[b];
+        var g2 = applyShopGate(info2, titlesBy[info2.channel_id] || []);
+        if (!g2.keep) { nShop++; continue; }
+        if (g2.flags.length) { info2.gate_flags = (info2.gate_flags || []).concat(g2.flags); nFlag++; }
+        candidates.push(info2);
+      }
+      _say("店铺闸门（0 units）：淘汰 " + nShop + " 个带货/直播号、标记 " + nFlag + " 个待人工看 → 省下约 " + (2 * (nShop + nOff)) + " units");
+    }
+
+    var verified = [], total = candidates.length;
+    for (var i = 0; i < total; i++) {
+      if (S && S.stop) { _say("已手动停止，挖到的人都在下面"); break; }
+      if (!Q.canAfford(3)) { Q.lastError = Q.lastError || "配额不足，部分候选频道未完成验证"; break; }
+      _say("正在逐个验证活跃度（" + (i + 1) + "/" + total + "）…");
+      var r = await verifyChannel(key, Q, candidates[i], cfg);
+      if (r) {
+        r.scores = scoreChannel(r, cfg);
+        r.search_keyword = keyword;
+        r.category = "";
+        verified.push(r);
+        if (onHit) { try { onHit(r); } catch (e) {} }
+      }
+    }
+    verified.sort(function (x, y) { return y.scores.total - x.scores.total; });
+    return verified;
+  }
+
+  function pyListStr(arr) {
+    return "[" + (arr || []).map(function (o) {
+      return "{'title': " + JSON.stringify(o.title || "") + ", 'url': " + JSON.stringify(o.url || "") + ", 'date': " + JSON.stringify(o.date || "") + "}";
+    }).join(", ") + "]";
+  }
+
+  function buildRecord(rec, nick, email) {
+    var now = nowStr();
+    var ch = rec.commercial_history || { has_commercial: false, evidence: [], score: 5 };
+    var o = {
+      channel_id: rec.channel_id || "", channel_name: rec.channel_name || "",
+      channel_url: rec.channel_url || "", about_url: rec.about_url || "",
+      category: rec.ai_category || rec.category || "", content_category: rec.ai_content_category || rec.content_category || "",
+      subscribers: rec.subscribers || 0, avg_views_30d: rec.avg_views_30d || 0,
+      view_sub_ratio: rec.view_sub_ratio || 0, last_upload: rec.last_upload || "",
+      score_total: (rec.scores || {}).total || 0,
+      score_detail: JSON.stringify({
+        scores: rec.scores || {}, ai_category: rec.ai_category || "", ai_content_category: rec.ai_content_category || "",
+        ai_relevance: rec.ai_relevance == null ? "" : rec.ai_relevance, ai_tags: rec.ai_tags || [], ai_analyzed: !!rec.ai_analyzed
+      }),
+      emails: (rec.emails || []).join(", "),
+      has_commercial: !!ch.has_commercial,
+      commercial_evidence: (ch.evidence || []).join(", "),
+      recent_titles: (rec.recent_titles || []).slice(0, 3).join(" / "),
+      thumbnails: pyListStr(rec.recent_thumbnails || []),
+      status: "新发现", status_date: now, discovered_by: nick || "",
+      email_sent_date: null, introduced_date: null, notes: "",
+      added_date: now, last_checked: now,
+      last_edited_by: email, last_edited_at: new Date().toISOString()
+    };
+    var insH = ((rec.description || "").match(/instagram\.com\/([A-Za-z0-9_.]{2,30})/i) || [])[1];
+    if (insH && !NO_INS_COLS) o.ins_username = insH.replace(/\.+$/, "");
+    return o;
+  }
+  /*==MINING-END==*/
+
+  /* ---------- 挖掘面板 UI ---------- */
+  var MN = { results: [], running: false, S: { stop: false }, cat: "", aiRunning: false };
+
+  function mineCfg() {
+    var cfg = Object.assign({}, MINING_DEFAULTS);
+    var mn = parseInt($("mn-min").value, 10), mx = parseInt($("mn-max").value, 10), v = parseInt($("mn-var").value, 10);
+    var pg = parseInt($("mn-pages").value, 10);
+    cfg.min_subs = isNaN(mn) ? 3000 : mn;
+    cfg.max_subs = isNaN(mx) ? 50000 : mx;
+    cfg.channel_results = (isNaN(pg) ? 2 : Math.min(4, Math.max(1, pg))) * 50;
+    cfg.variant_count = isNaN(v) ? 0 : Math.max(0, v);
+    return cfg;
+  }
+  function updateMineCost() {
+    var kw = $("mn-kw").value.trim();
+    var est = estimateSearchCost(mineCfg(), kw || null);
+    var st = null;
+    try { st = JSON.parse(lsGet("kf_quota_day") || "null"); } catch (e) { st = null; }
+    var used = (st && st.date === nowStr().slice(0, 10)) ? st.used : 0;
+    $("mn-cost").textContent = "本次搜索预计约 " + est + " units · 今日已用 " + used + " / " + DAILY_LIMIT;
+    var c = mineCfg();
+    $("mn-sum").textContent = "当前设置：订阅 " + c.min_subs.toLocaleString() + "–" + c.max_subs.toLocaleString() +
+      " · " + (c.channel_results / 50) + " 页 · " + c.variant_count + " 变体 · 预计约 " + est + " units/轮";
+  }
+  function renderCatChips() {
+    $("mn-catchips").innerHTML = Object.keys(CATEGORY_KEYWORDS).map(function (c) {
+      return '<button class="chip' + (c === MN.cat ? " on" : "") + '" data-c="' + esc(c) + '">' + esc(c) + "</button>";
+    }).join("");
+    var list = MN.cat ? CATEGORY_KEYWORDS[MN.cat] : [];
+    $("mn-kwchips").innerHTML = list.map(function (k) {
+      return '<button class="chip" data-k="' + esc(k) + '">' + esc(k) + "</button>";
+    }).join("");
+  }
+  var VIEWS = {
+    lib: ["网红库", "库内达人、筛选与导出，一屏看完。"],
+    yt: ["YouTube 挖掘", "关键词召回 + 四维评分，结果直接入库。"],
+    ins: ["INS 挖掘", "粘贴解析录入 · Google 挖生面孔 · 全库 INS 反查"],
+    tt: ["TikTok 挖掘", "规划中，敬请期待。"],
+    mset: ["挖掘设置", "页数 / 变体 / 订阅区间，改完即生效。"],
+    me: ["个人信息设置", "API Key、邮件署名、카카오톡 ID，只存这台电脑。"]
+  };
+  function switchView(v) {
+    ["lib", "yt", "ins", "tt", "mset", "me"].forEach(function (k) {
+      $("view-" + k).classList.toggle("on", k === v);
+    });
+    document.querySelectorAll(".railbtn").forEach(function (b) {
+      b.classList.toggle("on", b.dataset.view === v);
+    });
+    $("crumb").textContent = "KOL 网红库 / " + VIEWS[v][0];
+    $("gsub").textContent = VIEWS[v][1];
+    if (v === "yt") { renderCatChips(); updateMineCost(); }
+    if (v === "mset") updateMineCost();
+    if (v === "me") {
+      $("st-key").value = lsGet("kf_yt_key") || "";
+      $("st-sender").value = lsGet("kf_bd_sender") || "";
+      $("st-kkt").value = lsGet("kf_bd_kkt") || "";
+    }
+  }
+  document.querySelector(".rail").onclick = function (ev) {
+    var b = ev.target.closest(".railbtn");
+    if (b) switchView(b.dataset.view);
+  };
+  function renderGreet() {
+    var h = new Date().getHours();
+    var s = h < 6 ? "夜深了" : h < 12 ? "早上好" : h < 14 ? "中午好" : h < 18 ? "下午好" : "晚上好";
+    var n = AUTH ? nickOf(AUTH.email) : "";
+    $("greet").textContent = s + (n ? "，" + n : "") + "。";
+  }
+  function openSet() { switchView("me"); }
+  $("st-ok").onclick = function () {
+    lsSet("kf_yt_key", $("st-key").value.trim());
+    lsSet("kf_bd_sender", $("st-sender").value.trim());
+    lsSet("kf_bd_kkt", $("st-kkt").value.trim());
+    toast("已保存到这台电脑");
+  };
+  function openMine() { switchView("yt"); }
+  function say(m) {
+    var el = $("mn-log"), t = new Date();
+    el.innerHTML += "<div>" + pad2(t.getHours()) + ":" + pad2(t.getMinutes()) + ":" + pad2(t.getSeconds()) + " " + esc(m) + "</div>";
+    el.scrollTop = el.scrollHeight;
+  }
+  function loadDedupRecords() {
+    var acc = [], p = 0;
+    function step() {
+      return fetch(URL + "/rest/v1/influencers?select=channel_id,status,status_date,added_date&limit=1000&offset=" + (p * 1000),
+                   { headers: { apikey: KEY, Authorization: "Bearer " + KEY } })
+        .then(function (r) { if (!r.ok) throw new Error("读库失败 HTTP " + r.status); return r.json(); })
+        .then(function (d) {
+          acc = acc.concat(d);
+          if (d.length === 1000 && p < 4) { p++; return step(); }
+          return acc;
+        });
+    }
+    return step();
+  }
+
+  function isPendRec(r) {
+    return (((r.scores || {}).total) || 0) < MINING_DEFAULTS.score_threshold ||
+           (r.ai_analyzed && r.ai_relevance < 40);
+  }
+
+  function mineCard(r, i) {
+    var s = r.scores || {};
+    var flags = (r.gate_flags || []).map(function (f) { return '<span class="tag mist">' + esc(f) + "</span>"; }).join("");
+    var cc = r.content_category || r.ai_content_category || "";
+    var bc = r.category || r.ai_category || "";
+    var pills = "";
+    if (cc) pills += '<span class="tag">' + esc(cc) + "</span>";
+    if (bc) pills += '<span class="tag biz">' + esc(bc) + "</span>";
+    if (r.ai_analyzed) {
+      pills += '<span class="tag ai">AI 相关度 ' + r.ai_relevance +
+        ((r.ai_tags || []).length ? " · " + esc((r.ai_tags || []).join("/")) : "") + "</span>";
+    }
+    pills += flags;
+    var op;
+    if (r._saved) {
+      op = '<span class="done">' + (r._saved === "dup" ? "已在库中"
+        : r._saved === "revived" ? "已复活入库 ✓"
+        : (r._st === "已淘汰" ? "已淘汰 ✓" : r._st === "已发邮件" ? "已标记发邮件 ✓" : "已入库 ✓")) + "</span>";
+    } else if (r._saving) {
+      op = '<span class="done">处理中…</span>';
+    } else {
+      op = '<button class="mini solid" data-act="save" data-i="' + i + '">入库</button>' +
+        '<button class="mini" data-act="sent" data-i="' + i + '">标记已发送</button>' +
+        '<button class="mini" data-act="mail" data-i="' + i + '">生成 BD 邮件</button>' +
+        '<button class="mini" data-act="out" data-i="' + i + '">淘汰</button>' +
+        '<button class="mini" data-act="skip" data-i="' + i + '">跳过</button>';
+    }
+    return '<div class="mcard' + (r._saved ? " dim" : "") + '"><div class="mcard-in">' +
+      '<div class="mc-top">' +
+        '<span class="scoreb">' + (s.total == null ? "-" : s.total) + "</span>" +
+        '<div class="mc-name"><a href="' + esc(r.channel_url || "#") + '" target="_blank" rel="noopener">' + esc(r.channel_name) + "</a></div>" +
+        '<div class="mc-links"><a href="' + esc(r.about_url || r.channel_url || "#") + '" target="_blank" rel="noopener">主页简介</a></div>' +
+        (r._saved || r._saving ? op : "") +
+      "</div>" +
+      (pills ? '<div class="mc-pills">' + pills + "</div>" : "") +
+      '<div class="mc-nums">' +
+        "<span>订阅<b>" + (r.subscribers || 0).toLocaleString() + "</b></span>" +
+        "<span>近30天<b>" + (r.recent_video_count_30d || 0) + " 条</b></span>" +
+        "<span>均播<b>" + (r.avg_views_30d || 0).toLocaleString() + "</b></span>" +
+        "<span>播/订比<b>" + (r.view_sub_ratio || 0) + "%</b></span>" +
+        "<span>最近更新<b>" + esc(r.last_upload || "—") + "</b></span>" +
+      "</div>" +
+      '<div class="mc-mail">' + esc((r.emails || []).join(", ") || "未公开") + "</div>" +
+      ((r._saved || r._saving) ? "" : '<div class="mc-acts">' + op + "</div>") +
+    "</div></div>";
+  }
+
+  function renderMineResults() {
+    var el = $("mn-res");
+    if (!MN.results.length) return;
+    var shown = 0, unsaved = 0, pending = 0;
+    var main = [], pend = [];
+    MN.results.forEach(function (r, i) {
+      if (r._skip) return;
+      shown++;
+      if (!r._saved) unsaved++;
+      if (!r.ai_analyzed) pending++;
+      (isPendRec(r) ? pend : main).push([r, i]);
+    });
+    var aiBtn = pending
+      ? '<button class="mini" id="mn-ai"' + (MN.aiRunning ? " disabled" : "") + ">" + (MN.aiRunning ? "AI 判定中…" : "AI 判垂类（" + pending + "）") + "</button>"
+      : (shown ? '<span class="done">AI 已判 ✓</span>' : "");
+    var html = '<div class="mhead"><span class="grow">通过 ' + main.length + " · 待定 " + pend.length + "</span>" + aiBtn +
+      (unsaved ? ' <button class="mini" id="mn-saveall">通过区全部入库（' + unsaved + "）</button>" : "") + "</div>";
+    html += main.map(function (p) { return mineCard(p[0], p[1]); }).join("");
+    if (pend.length) {
+      html += '<details class="pend"><summary>待定区 · ' + pend.length + " 个（评分或 AI 相关度偏低）</summary>" +
+        pend.map(function (p) { return mineCard(p[0], p[1]); }).join("") + "</details>";
+    }
+    el.innerHTML = html;
+  }
+
+  async function aiClassifyAll() {
+    if (MN.aiRunning) return;
+    var todo = [];
+    MN.results.forEach(function (r, i) { if (!r.ai_analyzed && !r._saved) todo.push(i); });
+    if (!todo.length) { toast("没有待判定的结果"); return; }
+    MN.aiRunning = true; renderMineResults();
+    say("AI 判垂类：发送 " + todo.length + " 个频道给判定函数…");
+    var channels = todo.map(function (i) {
+      var r = MN.results[i];
+      return {
+        channel_name: r.channel_name || "", description: r.description || "",
+        recent_titles: r.recent_titles || [], recent_tags: r.recent_tags || [],
+        recent_descriptions: r.recent_descriptions || [],
+        yt_category: r.yt_category || "", yt_video_categories: r.yt_video_categories || ""
+      };
+    });
+    function post() {
+      return fetch(URL + "/functions/v1/ai-classify", {
+        method: "POST",
+        headers: Object.assign(authHeaders(), { "Content-Type": "application/json" }),
+        body: JSON.stringify({ channels: channels })
+      });
+    }
+    try {
+      var r = await post();
+      if (r.status === 401) { var ok = await tryRefresh(); if (ok) r = await post(); }
+      var d = await r.json().catch(function () { return null; });
+      if (!r.ok) {
+        say("AI 判定失败：HTTP " + r.status + (d && d.error ? "（" + d.error + "）" : "") + (r.status === 404 ? " · 函数还没部署，或名字不是 ai-classify" : ""));
+        return;
+      }
+      var cfg = mineCfg();
+      (d.results || []).forEach(function (res, j) {
+        var rec = MN.results[todo[j]];
+        if (!rec || !res) return;
+        rec.ai_analyzed = !!res.ai_analyzed;
+        rec.ai_content_category = res.ai_content_category || "";
+        rec.ai_category = res.ai_category || "";
+        rec.ai_relevance = res.ai_relevance == null ? 50 : res.ai_relevance;
+        rec.ai_tags = res.ai_tags || [];
+        rec.scores = scoreChannel(rec, cfg);
+      });
+      MN.results.sort(function (a, b) { return (b.scores || {}).total - (a.scores || {}).total; });
+      say(d.note || ("AI 判定完成：成功 " + d.ok + " 个，评分已按相关度重排"));
+    } catch (e) {
+      say("AI 判定出错：" + (e.message || e));
+    } finally {
+      MN.aiRunning = false; renderMineResults();
+    }
+  }
+
+  /* ---------- BD 邮件草稿（纯模板，从主站 app.py 逐字移植，不调 AI） ---------- */  var CATEGORY_KO = {
+    "家居收纳": "홈/인테리어",
+    "平价美妆": "뷰티",
+    "宿舍好物": "홈/인테리어",
+    "通勤配件": "패션",
+    "宠物用品": "리빙",
+    "学生用品": "문구"
+  };
+  function genEmailDraft(rec, sender, kkt) {
+    var name = rec.channel_name || "크리에이터";
+    var category = rec.ai_category || rec.category || "";
+    // 老的中文垂类走映射表；AI 判定的新垂类本身就是韩文品类名，直接用
+    var catKo = CATEGORY_KO[category] || category;
+    var s = sender || "마케팅팀 담당자";
+    var k = kkt || "（카카오톡 ID）";
+    var catLine = "";
+    if (catKo) {
+      catLine = "\n특히 " + name + "님의 채널은 저희가 중점적으로 모집하고 있는 " + catKo +
+        " 카테고리와 톤앤매너가 매우 잘 맞아, 이번 프로모션에 최적의 파트너라고 판단했습니다.\n";
+    }
+    var subject = "[협업 제안] " + name + "님과 알리익스프레스 유튜브 쇼핑 제휴를 함께하고 싶습니다";
+    var body = "안녕하세요, " + name + "님.\n" +
+"알리익스프레스 마케팅팀 " + s + "입니다.\n" +
+"\n" +
+"평소 " + name + "님의 유튜브 콘텐츠를 즐겁게 보고 있으며, 올리신 영상에서 보여준 센스와 시청자분들의 반응에 큰 관심을 가지게 되어 연락드렸습니다.\n" +
+"\n" +
+"저희 알리익스프레스가 현재 유튜브 쇼핑 태그를 활용한 크리에이터 제휴 프로모션을 진행하고 있는데, " + name + "님의 채널 톤앤매너와 매우 잘 어울릴 것 같아 협업 제안을 드리게 되었습니다.\n" +
+catLine + "\n" +
+"자유로운 형식의 영상 제작으로 안정적인 제작비와 추가 수익을 얻으실 수 있는 협업인 만큼, 아래 내용을 검토해 보시고 긍정적인 검토 부탁드립니다.\n" +
+"\n" +
+"[크리에이터가 하실 일] (매우 간단합니다!)\n" +
+"저희는 크리에이터의 자유로운 스타일을 최대한 존중합니다.\n" +
+"상품 선택 및 구매: 유튜브 쇼핑 스튜디오 내 태그 등록 가능한 알리익스프레스 상품(약 2,500만 개) 중 채널에 맞는 제품 자유롭게 선택\n" +
+"영상 제작 및 업로드: 제품 언박싱, 리뷰, haul 등 자유로운 형식의 영상 제작\n" +
+"유튜브 쇼핑 태그 등록: 영상 하단 또는 설명란에 해당 제품 태그 연결\n" +
+"\n" +
+"[크리에이터가 얻으실 혜택]\n" +
+"1. 영상 제작비 지원 (상품 구매비 포함)\n" +
+"채널 규모 및 콘텐츠 포맷에 맞춰 합리적인 수준의 제작비를 지원하며, 실제 상황에 따라 협의 가능합니다.\n" +
+"2. 유튜브 쇼핑 태그 판매 수익 (판매 수수료 5~13% 지급)\n" +
+"여성향 카테고리(뷰티, 패션, 홈 등)는 평균 10% 이상의 높은 수수료를 제공합니다.\n" +
+"판매가 발생할 때마다 유튜브를 통해 직접 정산받으시므로, 한 번 올린 영상이 장기적인 파이프라인 수익이 됩니다.\n" +
+"3. 인기 크리에이터 대상 '장기 파트너십' 체결\n" +
+"단기 1회성이 아닌, 콘텐츠 성과가 좋을 경우 분기/연간 단위의 장기 계약을 통해 안정적이고 지속적인 수익을 보장해 드립니다.\n" +
+"4. 단독 기획전(공동구매) 초대 및 전사적 마케팅 지원\n" +
+"우수 파트너로 선정 시, 알리익스프레스 공식 단독 기획전 참여 기회 부여 (단독 할인코드 및 더 높은 수익률 보장)\n" +
+"플랫폼 내/외부 미디어 자원을 활용한 채널 홍보 지원으로 신규 구독자 유입 및 채널 성장을 돕습니다.\n" +
+"\n" +
+"[진행 가능 카테고리 및 참고 영상]\n" +
+"주요 카테고리: 뷰티 / 패션 / 홈 / 주방 / 육아 / 인테리어 / 문구 / 완구 / 네일 / 자동차 / 아웃도어 / 커피 등 카테고리\n" +
+"참고 영상 (이런 형태로 제작해 주시면 됩니다):\n" +
+"하봄: https://youtube.com/shorts/xIetj_6u_uo\n" +
+"푸짐스: https://youtube.com/shorts/S3BT8PiziC0\n" +
+"켈리아: https://www.youtube.com/shorts/W6bs2y-ab70\n" +
+"\n" +
+"협업에 관심이 있으시거나, 희망하시는 영상 제작 조건이 있으시면 편하게 회신 주시거나 아래 카카오톡으로 연락 부탁드립니다.\n" +
+"(이메일보다 카카오톡으로 빠르게 안내해 드릴 수 있습니다.)\n" +
+"카카오톡 ID: " + k + "\n" +
+"\n" +
+"크리에이터님과 함께 알리익스프레스가 성장할 수 있기를 기대하겠습니다.\n" +
+"감사합니다.\n" +
+s + " 드림";
+    return { subject: subject, body: body };
+  }
+
+  // alimail 的 compose 参数名没有公开文档，多拼几个候选（和主站同口径）
+  var COMPOSE_BASE = "https://webmail.alibaba-inc.com/alimail/entries/v5.1/compose";
+  function pyQuote(v) {
+    // 对齐 Python quote(safe='')：encodeURIComponent 不转义 ! ' ( ) * ，这里补上
+    return encodeURIComponent(v).replace(/[!'()*]/g, function (c) {
+      return "%" + c.charCodeAt(0).toString(16).toUpperCase();
+    });
+  }
+  function composeUrl(to, subject) {
+    var pairs = [];
+    ["to", "mailTo", "recipients"].forEach(function (k) { if (to) pairs.push(k + "=" + pyQuote(to)); });
+    ["subject", "theme"].forEach(function (k) { if (subject) pairs.push(k + "=" + pyQuote(subject)); });
+    return pairs.length ? COMPOSE_BASE + "?" + pairs.join("&") : COMPOSE_BASE;
+  }
+
+  function fallbackCopy(text) {
+    var ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    document.body.removeChild(ta);
+    if (!ok) throw new Error("浏览器拦截了复制，请在正文框里手动全选复制");
+  }
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).catch(function () { fallbackCopy(text); });
+    }
+    return Promise.resolve().then(function () { fallbackCopy(text); });
+  }
+
+  var MAILREC = null;
+  function splitMails(v) { return String(v || "").split(/[,;，、\s]+/).filter(Boolean); }
+  function openMail(i) { openMailRec(MN.results[i]); }
+  function openMailRec(r) {
+    if (!r) return;
+    MAILREC = r;
+    $("ml-to").value = Array.isArray(r.emails) ? r.emails.join(", ") : (r.emails || "");
+    $("ml-err").textContent = "";
+    rebuildMailDraft();
+    $("mailmask").classList.add("on");
+  }
+  function rebuildMailDraft() {
+    if (!MAILREC) return;
+    var d = genEmailDraft(MAILREC, (lsGet("kf_bd_sender") || "").trim(), (lsGet("kf_bd_kkt") || "").trim());
+    $("ml-subj").value = d.subject;
+    $("ml-body").value = d.body;
+    updateMailGo();
+  }
+  function updateMailGo() {
+    var first = splitMails($("ml-to").value)[0] || "";
+    $("ml-go").href = composeUrl(first, $("ml-subj").value.trim());
+  }
+  function mailCopy(text, label) {
+    copyText(text).then(function () { toast(label + "已复制"); },
+                        function (e) { $("ml-err").textContent = e.message || String(e); });
+  }
+  $("ml-close").onclick = function () { $("mailmask").classList.remove("on"); };
+  $("mailmask").onclick = function () { $("mailmask").classList.remove("on"); };
+  $("mailmask").querySelector(".modal").onclick = function (ev) { ev.stopPropagation(); };
+  $("ml-copyall").onclick = function () {
+    mailCopy("收件人：" + $("ml-to").value.trim() + "\n主题：" + $("ml-subj").value + "\n\n" + $("ml-body").value, "整封邮件");
+  };
+  $("ml-copyto").onclick = function () { mailCopy($("ml-to").value.trim(), "收件人"); };
+  $("ml-copysubj").onclick = function () { mailCopy($("ml-subj").value, "主题"); };
+  $("ml-copybody").onclick = function () { mailCopy($("ml-body").value, "正文"); };
+  $("ml-to").addEventListener("input", updateMailGo);
+  $("ml-subj").addEventListener("input", updateMailGo);
+  $("ml-savemail").onclick = async function () {
+    var r = MAILREC;
+    if (!r) return;
+    var list = splitMails($("ml-to").value);
+    if (!list.length) { $("ml-err").textContent = "先填一个有效的收件人邮箱"; return; }
+    $("ml-err").textContent = "";
+    r.emails = list;
+    if (r._saved || rowOf(r.channel_id)) {
+      try {
+        await patchRow(r.channel_id, { emails: list.join(", ") });
+        renderMineResults();
+        toast("邮箱已写回数据库");
+      } catch (e) { $("ml-err").textContent = "写库失败：" + e.message; }
+    } else {
+      renderMineResults();
+      toast("已记到本次结果，入库时会一起存");
+    }
+  };
+
+  async function insertInfluencer(rec, over) {
+    var payload = buildRecord(rec, nickOf(AUTH.email), AUTH.email);
+    if (over) Object.assign(payload, over);
+    function post(body) {
+      return fetch(URL + "/rest/v1/influencers", {
+        method: "POST",
+        headers: Object.assign(authHeaders(), { "Content-Type": "application/json", Prefer: "return=minimal" }),
+        body: JSON.stringify(body)
+      });
+    }
+    var r = await post(payload);
+    if (r.status === 401) {
+      var ok = await tryRefresh();
+      if (!ok) throw new Error("登录过期，请重新登录");
+      r = await post(payload);
+    }
+    if (r.status === 409) {
+      // 撞唯一约束：多半是被队友「删除」过的软删行，直接复活（和主站同口径）
+      var revive = Object.assign({ status: "新发现", status_date: nowStr(), last_checked: nowStr(), introduced_date: null }, over || {});
+      var rr = await fetch(URL + "/rest/v1/influencers?channel_id=eq." + encodeURIComponent(rec.channel_id) +
+                           "&status=eq." + encodeURIComponent("已删除"), {
+        method: "PATCH",
+        headers: Object.assign(authHeaders(), { "Content-Type": "application/json", Prefer: "return=minimal" }),
+        body: JSON.stringify(revive)
+      });
+      return rr.ok ? "revived" : "dup";
+    }
+    if (r.status === 400) {
+      // 表里还没有 content_category / 审计列时降级重试一次
+      var p2 = Object.assign({}, payload);
+      delete p2.content_category; delete p2.last_edited_by; delete p2.last_edited_at;
+      var r2 = await post(p2);
+      if (r2.ok) return "ok";
+      var d2 = await r2.json().catch(function () { return {}; });
+      throw new Error(d2.message || ("HTTP " + r2.status));
+    }
+    if (!r.ok) {
+      var d = await r.json().catch(function () { return {}; });
+      throw new Error(d.message || ("HTTP " + r.status));
+    }
+    return "ok";
+  }
+
+  async function saveOne(i, quiet, over) {
+    var r = MN.results[i];
+    if (!r || r._saving || r._saved) return;
+    r._saving = true; renderMineResults();
+    try {
+      r._saved = await insertInfluencer(r, over);
+      r._st = (over && over.status) || "新发现";
+      var compact = {
+        channel_id: r.channel_id, channel_name: r.channel_name, channel_url: r.channel_url,
+        subscribers: r.subscribers, score_total: (r.scores || {}).total, status: r._st,
+        category: "", content_category: "", discovered_by: nickOf(AUTH.email),
+        emails: (r.emails || []).join(", "), email_sent_date: (over && over.email_sent_date) || null,
+        last_edited_by: AUTH.email, last_edited_at: new Date().toISOString()
+      };
+      var found = false;
+      for (var j = 0; j < rows.length; j++) {
+        if (rows[j].channel_id === r.channel_id) { rows[j] = Object.assign(rows[j], compact); found = true; break; }
+      }
+      if (!found) rows.unshift(compact);
+      renderStats();
+      if (!quiet) toast((r._st === "已淘汰" ? "已淘汰 · " : r._st === "已发邮件" ? "已标记发邮件 · " : "已入库 · ") + r.channel_name);
+    } catch (e) {
+      if (!quiet) toast("写库失败：" + e.message);
+    }
+    r._saving = false;
+    renderMineResults();
+  }
+
+  // 已在库里的记录：只 PATCH 状态/邮箱，不再 INSERT
+  async function patchRow(cid, fields) {
+    var body = Object.assign({ last_checked: nowStr(),
+      last_edited_by: AUTH.email, last_edited_at: new Date().toISOString() }, fields);
+    function go(b) {
+      return fetch(URL + "/rest/v1/influencers?channel_id=eq." + encodeURIComponent(cid), {
+        method: "PATCH",
+        headers: Object.assign(authHeaders(), { "Content-Type": "application/json", Prefer: "return=minimal" }),
+        body: JSON.stringify(b)
+      });
+    }
+    var r = await go(body);
+    if (r.status === 401) {
+      var ok = await tryRefresh();
+      if (!ok) throw new Error("登录过期，请重新登录");
+      r = await go(body);
+    }
+    if (r.status === 400) {
+      delete body.last_edited_by; delete body.last_edited_at;
+      r = await go(body);
+    }
+    if (!r.ok) {
+      var d = await r.json().catch(function () { return {}; });
+      throw new Error(d.message || ("HTTP " + r.status));
+    }
+    for (var j = 0; j < rows.length; j++) {
+      if (rows[j].channel_id === cid) { rows[j] = Object.assign(rows[j], fields); break; }
+    }
+  }
+  function rowOf(cid) {
+    for (var j = 0; j < rows.length; j++) { if (rows[j].channel_id === cid) return rows[j]; }
+    return null;
+  }
+
+  async function markSent(i) {
+    var r = MN.results[i];
+    if (!r || r._saving) return;
+    var over = { status: "已发邮件", email_sent_date: nowStr(), status_date: nowStr() };
+    if (rowOf(r.channel_id) || r._saved) {
+      r._saving = true; renderMineResults();
+      try {
+        await patchRow(r.channel_id, over);
+        r._saved = r._saved || "ok"; r._st = "已发邮件";
+        renderStats();
+        toast("已标记发邮件 · " + r.channel_name);
+      } catch (e) { toast("标记失败：" + e.message); }
+      r._saving = false; renderMineResults();
+      return;
+    }
+    await saveOne(i, false, over);
+  }
+
+  async function runMine() {
+    if (MN.running) return;
+    if (!AUTH) { toast("先登录再挖掘"); return; }
+    var key = (lsGet("kf_yt_key") || "").trim(), kw = $("mn-kw").value.trim();
+    $("mn-err").textContent = "";
+    if (!key) {
+      $("mn-err").textContent = "还没填 YouTube API Key，已帮你打开「设置」，填一次以后不用管";
+      openSet();
+      return;
+    }
+    if (!kw) { $("mn-err").textContent = "填一个韩语关键词再开跑"; return; }
+    MN.running = true; MN.S = { stop: false }; MN.results = [];
+    $("mn-log").innerHTML = ""; $("mn-log").classList.add("on");
+    $("mn-res").innerHTML = "";
+    $("mn-run").disabled = true; $("mn-run").textContent = "挖掘中…"; $("mn-stop").style.display = "";
+    var Q = makeQuota(), used0 = Q.used, cfg = mineCfg();
+    say("开始挖掘「" + kw + "」· 订阅 " + cfg.min_subs + "-" + cfg.max_subs + " · 同关键词翻 " + Math.round(cfg.channel_results / 50) + " 页 · 同族变体 " + cfg.variant_count + " 个");
+    try {
+      var dbRecords = await loadDedupRecords();
+      say("库内去重参照 " + dbRecords.length + " 条记录");
+      var verified = await searchAndVerify(key, Q, cfg, kw, dbRecords, "date", say,
+        function (rec) { MN.results.push(rec); renderMineResults(); }, MN.S);
+      MN.results.sort(function (a, b) { return (b.scores || {}).total - (a.scores || {}).total; });
+      renderMineResults();
+      say("完成：验证通过 " + verified.length + " 个 · 本次消耗 " + (Q.used - used0) + " units · 今日已用 " + Q.used + " / " + DAILY_LIMIT + (Q.lastError ? "（" + Q.lastError + "）" : ""));
+      if (!verified.length && !Q.lastError) say("没挖到符合条件的频道：换个关键词、放宽订阅区间，或把变体数调大试试");
+    } catch (e) {
+      say("出错：" + e.message);
+    }
+    MN.running = false;
+    $("mn-run").disabled = false; $("mn-run").textContent = "开始挖掘"; $("mn-stop").style.display = "none";
+    updateMineCost();
+  }
+
+  $("mn-run").onclick = runMine;
+  $("mn-stop").onclick = function () { MN.S.stop = true; say("收到，跑完手头这一步就停…"); };
+  $("mn-kw").addEventListener("input", updateMineCost);
+  ["mn-min", "mn-max", "mn-var", "mn-pages"].forEach(function (id) { $(id).addEventListener("input", updateMineCost); });
+  $("mn-catchips").onclick = function (ev) {
+    var b = ev.target.closest(".chip");
+    if (!b) return;
+    MN.cat = MN.cat === b.dataset.c ? "" : b.dataset.c;
+    renderCatChips();
+  };
+  $("mn-kwchips").onclick = function (ev) {
+    var b = ev.target.closest(".chip");
+    if (!b) return;
+    $("mn-kw").value = b.dataset.k;
+    updateMineCost();
+  };
+  $("mn-res").onclick = async function (ev) {
+    var aib = ev.target.closest("#mn-ai");
+    if (aib) { await aiClassifyAll(); return; }
+    var all = ev.target.closest("#mn-saveall");
+    if (all) {
+      all.disabled = true;
+      for (var i = 0; i < MN.results.length; i++) {
+        var rr = MN.results[i];
+        if (rr._skip || isPendRec(rr)) continue;
+        await saveOne(i, true);
+      }
+      apply();
+      toast("批量入库完成");
+      return;
+    }
+    var b = ev.target.closest("button[data-act]");
+    if (!b) return;
+    var idx = parseInt(b.dataset.i, 10), act = b.dataset.act;
+    if (act === "save") { await saveOne(idx); apply(); }
+    else if (act === "out") { await saveOne(idx, false, { status: "已淘汰", status_date: nowStr() }); apply(); }
+    else if (act === "sent") { await markSent(idx); apply(); }
+    else if (act === "mail") { openMail(idx); }
+    else if (act === "skip") { MN.results[idx]._skip = true; renderMineResults(); }
+  };
+
+  $("li-ok").onclick = doLogin;
+  $("li-cancel").onclick = function () { $("loginmask").classList.remove("on"); };
+  $("li-pw").addEventListener("keydown", function (e) { if (e.key === "Enter") doLogin(); });
+  $("ed-ok").onclick = function () { saveEdit(false, false); };
+  $("ed-cancel").onclick = function () { $("editmask").classList.remove("on"); };
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") { $("loginmask").classList.remove("on"); $("editmask").classList.remove("on"); $("mailmask").classList.remove("on"); $("healthmask").classList.remove("on"); $("insmask").classList.remove("on"); $("detmask").classList.remove("on"); if (MN.running) MN.S.stop = true; }
+  });
+  document.getElementById("q").addEventListener("input", apply);
+  document.getElementById("prev").onclick = function () { page--; paint(); };
+  document.getElementById("next").onclick = function () { page++; paint(); };
+  renderAcct();
+  renderInsQs();
+  switchView("lib");
+  loadNicks().then(function () {
+    renderAcct();
+    if (view.length) paint();
+  });
+  load();
+})();
+</script>
+</body>
+</html>
