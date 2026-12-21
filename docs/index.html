@@ -1459,7 +1459,7 @@
     var latestMs = Date.parse(latest);
     var cutoff = Date.now() - days * 864e5;
     if (latestMs < cutoff) return null;
-    var stats = await getVideoStats(key, Q, uploads.map(function (v) { return v.video_id; }));
+    var stats = await getVideoStats(key, Q, uploads.map(function (v) { return v.video_id; }).filter(Boolean));
     var recentViews = [], allViews = [], rTitles = [], rDescs = [], rThumbs = [], rTags = [], rCats = [];
     uploads.forEach(function (v) {
       var pub = Date.parse(v.published_at), st = stats[v.video_id];
@@ -1766,6 +1766,7 @@
     chanHits.forEach(function (c) { fromCS[c.channel_id] = 1; });
     var titlesBy = {}, orderIds = [];
     videos.forEach(function (v) {
+      if (!v.channel_id) return;
       if (!titlesBy[v.channel_id]) { titlesBy[v.channel_id] = []; orderIds.push(v.channel_id); }
       titlesBy[v.channel_id].push(v.title || "");
     });
@@ -1777,7 +1778,7 @@
     var nVideoOnly = orderIds.filter(function (c) { return !fromCS[c]; }).length;
     _say("候选频道 " + orderIds.length + " 个（频道搜索 " + nChan + " ＋ 仅视频搜索捞到 " + nVideoOnly + "）｜垂类同族词 " + roots.length + " 个");
 
-    var ids = orderIds.filter(function (cid) { return !shouldExclude(cid, dbRecords, cfg); });
+    var ids = orderIds.filter(function (cid) { return cid && !shouldExclude(cid, dbRecords, cfg); });
     if (!ids.length) { _say("候选全部已在库中（都在去重冷却期内），没有新面孔"); return []; }
 
     _say("正在拉取 " + ids.length + " 个候选频道的资料…");
