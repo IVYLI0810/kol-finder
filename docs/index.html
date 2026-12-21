@@ -749,7 +749,7 @@
   }
 
   /* ---------- 读取与渲染 ---------- */
-  var SEL_FULL = "channel_id,channel_name,channel_url,subscribers,score_total,status,status_date,added_date,category,content_category,ai_category,ai_content_category,description,discovered_by,emails,last_checked,last_edited_by,last_edited_at";
+  var SEL_FULL = "channel_id,channel_name,channel_url,subscribers,score_total,status,status_date,added_date,category,content_category,discovered_by,emails,last_checked,last_edited_by,last_edited_at,about_url,avg_views_30d,view_sub_ratio,recent_titles,notes,score_detail";
   var SEL_BASE = "channel_id,channel_name,channel_url,subscribers,score_total,status,category,content_category,discovered_by,emails";
   var SEL_INS = SEL_FULL + ",ins_username,source";
   var NO_INS_COLS = false;
@@ -985,17 +985,53 @@
   }
   function renderInsScan() {
     var el = $("ins-body");
-    if (!INS_HITS.length) { el.innerHTML = '<div class="state">简介里没发现新的 INS 链接</div>'; return; }
-    el.innerHTML = '<div class="hrow"><span class="hwhy">发现 ' + INS_HITS.length + " 个 YouTube 达人简介里挂了 INS 账号</span>" +
-      '<button class="mini" id="ins-write">一键写入</button></div>' +
+    el.innerHTML = '<div class="hrow"><span class="hwhy">' +
+      (INS_HITS.length ? "发现 " + INS_HITS.length + " 个 YouTube 达人简介里挂了 INS 账号" : "现有简介里没发现 INS 链接（库里没存简介，点右边按钮现拉）") + "</span>" +
+      '<button class="mini" id="ins-write"' + (INS_HITS.length ? "" : " disabled") + ">一键写入</button>" +
+      '<button class="mini" id="ins-bf">拉 YouTube 简介反查</button></div>' +
       INS_HITS.map(function (x) {
         return '<div class="hrow"><a>' + esc(x.name || x.cid) + '</a><span class="hwhy">@' + esc(x.h) + "</span></div>";
       }).join("");
+  }
+  async function runInsBackfill() {
+    var key = (lsGet("kf_yt_key") || "").trim();
+    if (!key) { toast("先到「个人信息设置」填 YouTube API Key"); return; }
+    var todo = rows.filter(function (r) { return !isIns(r) && String(r.channel_id || "").indexOf("UC") === 0 && !r.ins_username; });
+    if (!todo.length) { toast("没有待反查的 YouTube 频道"); return; }
+    var btn = $("ins-bf");
+    if (btn) { btn.disabled = true; btn.textContent = "拉简介 0/" + todo.length; }
+    var reUrl = /instagram\.com\/([A-Za-z0-9_.]{2,30})/i;
+    var reKw = /(?:인스타|ins|ig)\s*[:：]\s*@?([A-Za-z0-9_.]{2,30})/i;
+    var seenCid = {};
+    INS_HITS.forEach(function (x) { seenCid[x.cid] = 1; });
+    for (var i = 0; i < todo.length; i += 50) {
+      var chunk = todo.slice(i, i + 50);
+      try {
+        var r = await fetch(YT_BASE + "/channels?part=snippet&id=" + encodeURIComponent(chunk.map(function (x) { return x.channel_id; }).join(",")) + "&key=" + encodeURIComponent(key));
+        if (!r.ok) continue;
+        var d = await r.json();
+        (d.items || []).forEach(function (it) {
+          var desc = (it.snippet || {}).description || "";
+          var m = desc.match(reUrl) || desc.match(reKw);
+          var h = m && m[1].replace(/\.+$/, "");
+          if (!h || seenCid[it.id]) return;
+          var row = rowOf(it.id);
+          if (!row) return;
+          if (h.toLowerCase() === String(row.ins_username || "").toLowerCase().replace(/^@/, "")) return;
+          seenCid[it.id] = 1;
+          INS_HITS.push({ cid: it.id, name: (it.snippet || {}).title || row.channel_name, h: h });
+        });
+      } catch (e) {}
+      if (btn) btn.textContent = "拉简介 " + Math.min(i + 50, todo.length) + "/" + todo.length;
+    }
+    renderInsScan();
+    toast("反查完成：新发现 " + INS_HITS.length + " 个 INS 账号，消耗约 " + Math.ceil(todo.length / 50) + " units");
   }
   $("ins-scan").onclick = openInsScan;
   $("ins-close").onclick = function () { $("insmask").classList.remove("on"); };
   $("insmask").onclick = function (ev) { if (ev.target === $("insmask")) $("insmask").classList.remove("on"); };
   $("ins-body").onclick = async function (ev) {
+    if (ev.target.closest("#ins-bf")) { await runInsBackfill(); return; }
     var btn = ev.target.closest("#ins-write");
     if (!btn) return;
     btn.disabled = true;
@@ -2058,7 +2094,7 @@
   function buildRecord(rec, nick, email) {
     var now = nowStr();
     var ch = rec.commercial_history || { has_commercial: false, evidence: [], score: 5 };
-    return {
+    var o = {
       channel_id: rec.channel_id || "", channel_name: rec.channel_name || "",
       channel_url: rec.channel_url || "", about_url: rec.about_url || "",
       category: rec.ai_category || rec.category || "", content_category: rec.ai_content_category || rec.content_category || "",
@@ -2079,6 +2115,9 @@
       added_date: now, last_checked: now,
       last_edited_by: email, last_edited_at: new Date().toISOString()
     };
+    var insH = ((rec.description || "").match(/instagram\.com\/([A-Za-z0-9_.]{2,30})/i) || [])[1];
+    if (insH && !NO_INS_COLS) o.ins_username = insH.replace(/\.+$/, "");
+    return o;
   }
   /*==MINING-END==*/
 
