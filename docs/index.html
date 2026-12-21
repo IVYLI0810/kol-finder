@@ -953,12 +953,25 @@
   };
 
   var INS_HITS = [];
+  function insSqlHint() {
+    $("ins-body").innerHTML = '<div class="state">库里还没有 ins_username / source 两列。<br>到 Supabase → SQL Editor 粘贴运行这两行，再重新点一次「INS 反查」：<br>alter table public.influencers add column if not exists ins_username text;<br>alter table public.influencers add column if not exists source text default \'youtube\';</div>';
+  }
   function openInsScan() {
     $("insmask").classList.add("on");
+    $("ins-body").innerHTML = '<div class="state">扫描中…</div>';
     if (NO_INS_COLS) {
-      $("ins-body").innerHTML = '<div class="state">库里还没有 ins_username / source 两列。<br>到 Supabase → SQL Editor 粘贴运行这两行，再刷新本页：<br>alter table public.influencers add column if not exists ins_username text;<br>alter table public.influencers add column if not exists source text default \'youtube\';</div>';
+      // 列可能是开页之后才加的：当场再探一次，加过了就直接扫
+      fetch(URL + "/rest/v1/influencers?select=" + encodeURIComponent(SEL_INS) + "&limit=1",
+            { headers: { apikey: KEY, Authorization: "Bearer " + KEY } })
+        .then(function (r) {
+          if (r.ok) { NO_INS_COLS = false; scanInsNow(); }
+          else insSqlHint();
+        });
       return;
     }
+    scanInsNow();
+  }
+  function scanInsNow() {
     INS_HITS = [];
     var reUrl = /instagram\.com\/([A-Za-z0-9_.]{2,30})/i;
     var reKw = /(?:인스타|ins|ig)\s*[:：]\s*@?([A-Za-z0-9_.]{2,30})/i;
