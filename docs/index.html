@@ -268,7 +268,7 @@
   .hrow .hwhy { flex:1; min-width:140px; font-size:11.5px; color:var(--ink-3); }
   .hrow .mini { height:28px; padding:0 12px; font-size:12px; }
   .hrow .mini.danger { color:#b3453c; border-color:rgba(179,69,60,.35); }
-  .srcb { display:inline-block; margin-right:6px; padding:1px 7px; border-radius:99px; font-size:10px; font-weight:700; letter-spacing:.04em; color:#7a4fb0; background:rgba(203,185,232,.28); vertical-align:1px; }
+  .srcb { display:inline-block; flex:none; margin-right:6px; padding:1px 7px; border-radius:99px; font-size:10px; font-weight:700; letter-spacing:.04em; color:#7a4fb0; background:rgba(203,185,232,.28); vertical-align:1px; }
   .ins-wrap { padding:18px 20px; margin-bottom:14px; }
   .ins-head b { font-size:15px; letter-spacing:-.01em; }
   .ins-head span { display:block; margin:4px 0 12px; font-size:12px; color:var(--ink-3); line-height:1.6; }
@@ -337,9 +337,13 @@
   .ava { width:40px; height:40px; border-radius:50%; object-fit:cover; flex:none; background:rgba(48,48,51,.08); }
   .ava.lf { display:flex; align-items:center; justify-content:center; color:#fff; font-size:16px; font-weight:600; }
   .cap-body { flex:1; min-width:0; }
-  .cap-name { font-size:14px; font-weight:600; letter-spacing:-.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .cap-name { font-size:14px; font-weight:600; letter-spacing:-.01em; display:flex; align-items:center; min-width:0; }
+  .cap-name .nm { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
   .cap-cat { font-size:11px; color:var(--ink-3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .cap-sub { font-size:12.5px; font-weight:600; color:var(--ink-2); font-variant-numeric:tabular-nums; flex:none; }
+  .ytag { display:inline-block; flex:none; margin-left:6px; padding:1px 7px; border-radius:99px; font-size:10px; font-weight:700;
+          letter-spacing:.02em; background:var(--lime); color:var(--lime-ink); border:1px solid rgba(48,48,51,.10); vertical-align:1px; white-space:nowrap; }
+  .ytag.closed { background:var(--peri); color:var(--peri-ink); }
   .det-head { display:flex; align-items:center; gap:14px; margin-bottom:14px; }
   .det-head .ava { width:56px; height:56px; font-size:22px; }
   .det-head a { font-size:18px; font-weight:650; color:var(--ink); text-decoration:none; letter-spacing:-.02em; }
@@ -623,6 +627,76 @@
   function authHeaders() {
     return { apikey: KEY, Authorization: "Bearer " + AUTH.access_token };
   }
+
+  /* ---------- YTS 履约联动：和 yts_demo 读同一张 collabs 表 ---------- */
+  var YTS = {};                        // channel_id -> [{plan_month, stage}]
+  function loadYtsFlow() {
+    // plan_month 非空 = 已正式合作流入YTS；没流入的不打标签
+    return fetch(URL + "/rest/v1/collabs?select=channel_id,plan_month,stage&plan_month=neq.&deleted=eq.false",
+      { headers: { apikey: KEY } })
+      .then(function (r) { return r.ok ? r.json() : []; })
+      .then(function (d) {
+        YTS = {};
+        d.forEach(function (c) {
+          if (!c.channel_id || !c.plan_month) return;
+          (YTS[c.channel_id] = YTS[c.channel_id] || []).push(c);
+        });
+        return d.length;
+      })
+      .catch(function () { return 0; });   // 拉不到就只是不显示标签，不影响挖掘
+  }
+  function ytsRows(cid) { return YTS[cid] || []; }
+  function ytsTag(cid) {
+    var a = ytsRows(cid);
+    if (!a.length) return "";
+    var closed = a.some(function (c) { return c.stage === "已完成"; });
+    var plan = a.map(function (c) { return c.plan_month; }).sort().pop();
+    return '<span class="ytag' + (closed ? " closed" : "") + '" title="' + esc(plan) + " · " +
+      (closed ? "已闭环" : "履约中") + '">' + (closed ? "✓ 已闭环" : "🚀 履约中") + "</span>";
+  }
+  function ytsTimeline() {            // 与 yts_demo 的 28 天闭环模板一致
+    function d(n) { var t = new Date(); t.setDate(t.getDate() + n);
+      return t.getFullYear() + "-" + pad2(t.getMonth() + 1) + "-" + pad2(t.getDate()); }
+    return [
+      { cn: "选品与采购", ko: "", from: d(0), to: d(3), done: false, note: "" },
+      { cn: "初稿交付", ko: "", from: d(4), to: d(12), done: false, note: "" },
+      { cn: "初稿反馈", ko: "", from: d(13), to: d(16), done: false, note: "" },
+      { cn: "终稿交付", ko: "", from: d(17), to: d(22), done: false, note: "" },
+      { cn: "视频上传", ko: "", from: d(23), to: d(28), done: false, note: "28天闭环deadline" }
+    ];
+  }
+  function nextMonth() {
+    var t = new Date(); t = new Date(t.getFullYear(), t.getMonth() + 1, 1);
+    return t.getFullYear() + "-" + pad2(t.getMonth() + 1);
+  }
+  async function flowToYts(r) {
+    var plan = prompt("上线月份（格式 2027-01）", nextMonth());
+    if (!plan) return;
+    plan = plan.trim();
+    if (!/^\d{4}-\d{2}$/.test(plan)) { toast("月份要写成 2027-01 这样"); return; }
+    var res = await fetch(URL + "/rest/v1/collabs", {
+      method: "POST",
+      headers: Object.assign({ Prefer: "return=representation" }, authHeaders()),
+      body: JSON.stringify({
+        channel_id: r.channel_id, channel_name: r.channel_name || "", channel_url: r.channel_url || "",
+        category: r.category || "", sales_category: r.sales_category || "",
+        subscribers: r.subscribers || 0, email: r.emails || "",
+        plan_month: plan, recruiter: AUTH ? nickOf(AUTH.email) : "", stage: "确认合作",
+        timeline: ytsTimeline(), deleted: false, price: 0, notes: ""
+      })
+    });
+    if (!res.ok) {
+      var t = await res.text();
+      throw new Error(/duplicate|23505/.test(t) ? plan + " 这个月已经有履约记录了" : "HTTP " + res.status);
+    }
+    (YTS[r.channel_id] = YTS[r.channel_id] || []).push({ plan_month: plan, stage: "确认合作" });
+    toast("已流入 YTS：" + (r.channel_name || r.channel_id) + " · " + plan);
+    paint();
+    if (DETREC && DETREC.channel_id === r.channel_id) {
+      $("det-acts").innerHTML = detActs(r);
+      loadCollabs(r.channel_id);
+    }
+  }
   function renderAcct() {
     document.body.classList.toggle("logged", !!AUTH);
     var el = $("acct");
@@ -781,8 +855,8 @@
           return acc;
         });
     }
-    pickSel().then(step).then(function (d) {
-      rows = d;
+    Promise.all([pickSel().then(step), loadYtsFlow()]).then(function (res) {
+      rows = res[0];
       buildChips();
       renderStats();
       apply();
@@ -1194,14 +1268,20 @@
       '<div class="det-sec">邮箱</div><div class="det-desc" style="max-height:none;white-space:normal;word-break:break-all">' + esc(r.emails || "未公开") + "</div>" +
       (r.description ? '<div class="det-sec">简介</div><div class="det-desc">' + esc(r.description) + "</div>" : "") +
       '<div class="det-sec">YTS 合作历史</div><div class="det-collab" id="det-collab">读取中…</div>';
+    $("det-acts").innerHTML = detActs(r);
+    $("detmask").classList.add("on");
+    loadCollabs(r.channel_id);
+  }
+  function detActs(r) {
     var acts = [];
     if (r.emails) acts.push('<button class="mini solid" data-dact="mail">生成BD邮件</button>');
     acts.push('<button class="mini" data-dact="edit">编辑</button>');
+    if (!ytsRows(r.channel_id).length) {
+      acts.push('<button class="mini solid" data-dact="toyts" title="在 YTS 系统里建一条履约记录">流入YTS</button>');
+    }
     if (r.status === "已引入") acts.push('<button class="mini" data-dact="re">复投</button>');
     if (r.status !== "已淘汰" && r.status !== "已拒绝") acts.push('<button class="mini" data-dact="out">淘汰</button>');
-    $("det-acts").innerHTML = acts.join("");
-    $("detmask").classList.add("on");
-    loadCollabs(r.channel_id);
+    return acts.join("");
   }
   async function loadCollabs(cid) {
     var el = $("det-collab");
@@ -1222,6 +1302,10 @@
     if (a === "mail") { openMailRec(r); return; }
     if (a === "edit") { openEdit(r); return; }
     if (!AUTH) { toast("操作需要登录"); return; }
+    if (a === "toyts") {
+      try { await flowToYts(r); } catch (e) { toast("流入YTS失败：" + e.message); }
+      return;
+    }
     if (a === "re") {
       if (!confirm("复投「" + r.channel_name + "」？状态会改回「新发现」重新进入流转。")) return;
       try {
@@ -1346,7 +1430,7 @@
         return '<div class="cap' + (r.status === "已引入" ? " glow" : "") + (SEL[r.channel_id] ? " sel" : "") + '" data-cid="' + esc(r.channel_id) + '" style="animation-delay:' + Math.min(i * 12, 300) + 'ms">' +
           '<button class="ck" data-ck="' + esc(r.channel_id) + '" title="选中">✓</button>' +
           avaHtml(r) +
-          '<div class="cap-body"><div class="cap-name">' + (isIns(r) ? '<span class="srcb">INS</span>' : "") + esc(r.channel_name || "(无名)") + "</div>" +
+          '<div class="cap-body"><div class="cap-name">' + (isIns(r) ? '<span class="srcb">INS</span>' : "") + '<span class="nm">' + esc(r.channel_name || "(无名)") + "</span>" + ytsTag(r.channel_id) + "</div>" +
           '<div class="cap-cat">' + esc(r.content_category || r.ai_content_category || "无垂类") + "</div></div>" +
           '<div class="cap-sub">' + fmtSubs(r.subscribers) + "</div></div>";
       }).join("") + "</div>";
