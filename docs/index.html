@@ -268,6 +268,16 @@
   .hrow .hwhy { flex:1; min-width:140px; font-size:11.5px; color:var(--ink-3); }
   .hrow .mini { height:28px; padding:0 12px; font-size:12px; }
   .hrow .mini.danger { color:#b3453c; border-color:rgba(179,69,60,.35); }
+  .srcb { display:inline-block; margin-right:6px; padding:1px 7px; border-radius:99px; font-size:10px; font-weight:700; letter-spacing:.04em; color:#7a4fb0; background:rgba(203,185,232,.28); vertical-align:1px; }
+  .ins-wrap { padding:18px 20px; margin-bottom:14px; }
+  .ins-head b { font-size:15px; letter-spacing:-.01em; }
+  .ins-head span { display:block; margin:4px 0 12px; font-size:12px; color:var(--ink-3); line-height:1.6; }
+  .ins-wrap textarea { width:100%; box-sizing:border-box; border:1px solid var(--hair); border-radius:12px; padding:12px 14px; font:inherit; font-size:13px; line-height:1.7; background:var(--glass); resize:vertical; min-height:120px; }
+  .ins-wrap textarea:focus { outline:none; border-color:var(--peri); box-shadow:0 0 0 3.5px rgba(203,185,232,.35); background:#fff; }
+  .ins-acts { display:flex; gap:8px; margin:12px 0; }
+  .ins-prev { display:none; }
+  .ins-prev.on { display:block; }
+  .ins-qs { display:flex; flex-wrap:wrap; gap:8px; }
   .hok { margin-top:18px; font-size:13px; color:var(--ink-2); text-align:center; padding:26px 0; }
 
   /* ---------- 左右分栏布局 ---------- */
@@ -413,6 +423,7 @@
     <input id="q" type="search" placeholder="搜名字 / 邮箱 / 垂类 / 挖掘人，空格分隔多个词" autocomplete="off">
     <div class="chips" id="chips"></div>
     <button class="chip" id="hc-btn">体检</button>
+    <button class="chip" id="ins-scan">INS 反查</button>
     <button class="chip" id="q-export">导出 CSV</button>
   </div>
 
@@ -443,7 +454,16 @@
   </section>
 
   <section class="view" id="view-ins">
-    <div class="ph"><b>INS 挖掘</b><span>规划中：管道后续移植，先用 YouTube 挖掘。</span></div>
+    <div class="card ins-wrap">
+      <div class="ins-head"><b>INS 达人录入</b><span>在 INS App / 网页打开达人主页，把页面文字复制粘进来（昵称、粉丝数、简介、邮箱、链接都行），自动解析后一键入库，来源标 INS。</span></div>
+      <textarea id="ins-text" spellcheck="false" placeholder="粘贴示例：&#10;@mimi_daily&#10;미미 Mimi&#10;팔로워 1.2만 명&#10;서울 · 데일리룩 코디&#10;문의 mimi@example.com&#10;https://www.instagram.com/mimi_daily"></textarea>
+      <div class="ins-acts"><button class="mini" id="ins-parse">解析</button><button class="mini" id="ins-clear">清空</button></div>
+      <div class="ins-prev" id="ins-prev"></div>
+    </div>
+    <div class="card ins-wrap">
+      <div class="ins-head"><b>Google 挖生面孔</b><span>点一下复制搜索词，去 Google 粘贴搜索，能翻到被收录的韩国达人公开主页；看中了就回到上面录入。</span></div>
+      <div class="ins-qs" id="ins-qs"></div>
+    </div>
   </section>
 
   <section class="view" id="view-tt">
@@ -506,6 +526,14 @@
     <h2>洗库体检 <span class="tip" data-tip="扫描全库：重复记录、缺邮箱/垂类/状态、超过90天没动静的「新发现」；删除前建议先导出一份 CSV 备份">!</span></h2>
     <div id="hc-body"><div class="state">扫描中…</div></div>
     <button class="mx" id="hc-close" title="关闭"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
+  </div>
+</div>
+
+<div class="mask" id="insmask">
+  <div class="modal" style="width:min(640px, calc(100vw - 40px))">
+    <h2>INS 反查 <span class="tip" data-tip="扫全库 YouTube 达人简介里的 instagram 链接，一键写进 INS 账号字段">!</span></h2>
+    <div id="ins-body"><div class="state">扫描中…</div></div>
+    <button class="mx" id="ins-close" title="关闭"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
   </div>
 </div>
 
@@ -723,14 +751,23 @@
   /* ---------- 读取与渲染 ---------- */
   var SEL_FULL = "channel_id,channel_name,channel_url,subscribers,score_total,status,status_date,added_date,category,content_category,ai_category,ai_content_category,description,discovered_by,emails,last_checked,last_edited_by,last_edited_at";
   var SEL_BASE = "channel_id,channel_name,channel_url,subscribers,score_total,status,category,content_category,discovered_by,emails";
+  var SEL_INS = SEL_FULL + ",ins_username,source";
+  var NO_INS_COLS = false;
 
   function load() {
     var acc = [], p = 0;
-    // 门禁 SQL 还没跑时库里没有 last_edited_* 两列，PostgREST 会 400；先探一次再决定用哪套列
+    // 门禁 SQL 还没跑时库里没有 last_edited_* / ins_* 列，PostgREST 会 400；先探一次再决定用哪套列
     function pickSel() {
-      return fetch(URL + "/rest/v1/influencers?select=" + encodeURIComponent(SEL_FULL) + "&limit=1",
-                   { headers: { apikey: KEY, Authorization: "Bearer " + KEY } })
-        .then(function (r) { return r.ok ? SEL_FULL : SEL_BASE; });
+      function probe(sel) {
+        return fetch(URL + "/rest/v1/influencers?select=" + encodeURIComponent(sel) + "&limit=1",
+                     { headers: { apikey: KEY, Authorization: "Bearer " + KEY } })
+          .then(function (r) { return r.ok ? sel : null; });
+      }
+      return probe(SEL_INS).then(function (s) {
+        if (s) return s;
+        NO_INS_COLS = true;
+        return probe(SEL_FULL).then(function (s2) { return s2 || SEL_BASE; });
+      });
     }
     function step(sel) {
       return fetch(URL + "/rest/v1/influencers?select=" + encodeURIComponent(sel) +
@@ -805,6 +842,7 @@
       ["score_total", "评分"], ["status", "状态"], ["status_date", "状态日期"],
       ["added_date", "入库日期"], ["discovered_by", "挖掘人"], ["description", "简介"]
     ];
+    if (!NO_INS_COLS) cols.push(["ins_username", "INS账号"], ["source", "来源"]);
     function cv(v) {
       if (v == null) return "";
       if (typeof v === "object") v = JSON.stringify(v);
@@ -822,6 +860,146 @@
     toast("已导出 " + view.length + " 条（当前筛选结果）");
   }
   document.getElementById("q-export").onclick = exportCsv;
+
+  /* ---------- INS 反查 / 粘贴录入 ---------- */
+  function isIns(r) { return !!(r && (r.source === "instagram" || String(r.channel_id || "").indexOf("IG_") === 0)); }
+
+  function parseInsText(t) {
+    t = String(t || "");
+    var out = { handle: "", name: "", followers: 0, email: "", bio: "" };
+    var m = t.match(/instagram\.com\/([A-Za-z0-9_.]{2,30})/i);
+    if (m) out.handle = m[1].replace(/\.+$/, "");
+    if (!out.handle) { m = t.match(/@\s*([A-Za-z0-9_.]{2,30})/); if (m) out.handle = m[1].replace(/\.+$/, ""); }
+    var em = t.match(EMAIL_RE);
+    if (em) out.email = em[0];
+    var mult = { "만": 10000, "천": 1000, "k": 1000, "K": 1000, "m": 1000000, "M": 1000000 };
+    var fm = t.match(/([\d][\d.,]*)\s*(만|천|k|K|m|M)?\s*명?\s*(팔로워|followers|follower)/i) ||
+             t.match(/(팔로워|followers)\s*[:：]?\s*([\d][\d.,]*)\s*(만|천|k|K|m|M)?/i);
+    if (fm) {
+      var numStr, suf;
+      if (fm[3] && /팔로워|follower/i.test(fm[3])) { numStr = fm[1]; suf = fm[2]; }
+      else { numStr = fm[2]; suf = fm[3]; }
+      var n = parseFloat(String(numStr).replace(/,/g, ""));
+      if (!isNaN(n)) out.followers = Math.round(n * (mult[suf || ""] || 1));
+    }
+    var lines = t.split(/\n+/).map(function (s) { return s.trim(); }).filter(Boolean);
+    var bioLines = [];
+    for (var i = 0; i < lines.length; i++) {
+      var L = lines[i];
+      if (em && L.indexOf(em[0]) >= 0) continue;
+      if (/instagram\.com\//i.test(L)) continue;
+      if (L.replace(/^@/, "").replace(/\.+$/, "") === out.handle && out.handle) continue;
+      if (/[\d]/.test(L) && /팔로워|followers/i.test(L)) continue;
+      if (!out.name) { out.name = L.replace(/^@/, ""); continue; }
+      bioLines.push(L);
+    }
+    out.bio = bioLines.join(" ").slice(0, 300);
+    return out;
+  }
+
+  var INS_CUR = null;
+  function renderInsPrev() {
+    var el = $("ins-prev");
+    if (!INS_CUR) { el.classList.remove("on"); el.innerHTML = ""; return; }
+    var p = INS_CUR;
+    el.classList.add("on");
+    el.innerHTML = '<div class="hrow"><a>' + esc(p.handle ? "@" + p.handle : "(没解析到账号)") + "</a>" +
+      '<span class="hwhy">' + esc(p.name || "没解析到昵称") + " · 粉丝 " + fmtSubs(p.followers) + (p.email ? " · " + esc(p.email) : "") + "</span>" +
+      '<button class="mini" id="ins-save"' + (p.handle ? "" : " disabled") + ">入库</button></div>" +
+      (p.bio ? '<div class="hrow"><span class="hwhy">简介：' + esc(p.bio) + "</span></div>" : "");
+  }
+  $("ins-parse").onclick = function () {
+    INS_CUR = parseInsText($("ins-text").value);
+    if (!INS_CUR.handle) toast("没找到 INS 账号：粘贴内容里要有 @账号 或 instagram.com/账号 链接");
+    renderInsPrev();
+  };
+  $("ins-clear").onclick = function () { $("ins-text").value = ""; INS_CUR = null; renderInsPrev(); };
+  $("ins-prev").onclick = async function (ev) {
+    if (!ev.target.closest("#ins-save")) return;
+    if (!INS_CUR || !INS_CUR.handle) return;
+    var rec = {
+      channel_id: "IG_" + INS_CUR.handle, channel_name: INS_CUR.name || INS_CUR.handle,
+      channel_url: "https://www.instagram.com/" + INS_CUR.handle + "/",
+      subscribers: INS_CUR.followers || 0, emails: INS_CUR.email ? [INS_CUR.email] : [],
+      description: INS_CUR.bio
+    };
+    var over = NO_INS_COLS ? {} : { source: "instagram", ins_username: INS_CUR.handle };
+    try {
+      var res = await insertInfluencer(rec, over);
+      toast(res === "revived" ? "已复活旧记录" : res === "dup" ? "库里已有这个账号" : "已入库 @" + INS_CUR.handle);
+      $("ins-text").value = ""; INS_CUR = null; renderInsPrev();
+      load();
+    } catch (e) { toast("入库失败：" + e.message); }
+  };
+
+  var INS_QUERIES = [
+    "site:instagram.com 코디 룩북",
+    "site:instagram.com 데일리룩 추천",
+    "site:instagram.com 자취 브이로그",
+    "site:instagram.com 올리브영 추천",
+    "site:instagram.com 다이소 꿀템",
+    "site:instagram.com 신발 리뷰"
+  ];
+  function renderInsQs() {
+    $("ins-qs").innerHTML = INS_QUERIES.map(function (q, i) {
+      return '<button class="chip" data-q="' + i + '">' + esc(q.replace("site:instagram.com ", "")) + "</button>";
+    }).join("");
+  }
+  $("ins-qs").onclick = function (ev) {
+    var b = ev.target.closest(".chip");
+    if (!b) return;
+    copyText(INS_QUERIES[+b.dataset.q]);
+    toast("已复制，去 Google 粘贴搜索");
+  };
+
+  var INS_HITS = [];
+  function openInsScan() {
+    $("insmask").classList.add("on");
+    if (NO_INS_COLS) {
+      $("ins-body").innerHTML = '<div class="state">库里还没有 ins_username / source 两列。<br>到 Supabase → SQL Editor 粘贴运行这两行，再刷新本页：<br>alter table public.influencers add column if not exists ins_username text;<br>alter table public.influencers add column if not exists source text default \'youtube\';</div>';
+      return;
+    }
+    INS_HITS = [];
+    var reUrl = /instagram\.com\/([A-Za-z0-9_.]{2,30})/i;
+    var reKw = /(?:인스타|ins|ig)\s*[:：]\s*@?([A-Za-z0-9_.]{2,30})/i;
+    rows.forEach(function (r) {
+      if (isIns(r)) return;
+      var m = (r.description || "").match(reUrl) || (r.description || "").match(reKw);
+      var h = m && m[1].replace(/\.+$/, "");
+      if (h && h.toLowerCase() !== String(r.ins_username || "").toLowerCase().replace(/^@/, "")) INS_HITS.push({ cid: r.channel_id, name: r.channel_name, h: h });
+    });
+    renderInsScan();
+  }
+  function renderInsScan() {
+    var el = $("ins-body");
+    if (!INS_HITS.length) { el.innerHTML = '<div class="state">简介里没发现新的 INS 链接</div>'; return; }
+    el.innerHTML = '<div class="hrow"><span class="hwhy">发现 ' + INS_HITS.length + " 个 YouTube 达人简介里挂了 INS 账号</span>" +
+      '<button class="mini" id="ins-write">一键写入</button></div>' +
+      INS_HITS.map(function (x) {
+        return '<div class="hrow"><a>' + esc(x.name || x.cid) + '</a><span class="hwhy">@' + esc(x.h) + "</span></div>";
+      }).join("");
+  }
+  $("ins-scan").onclick = openInsScan;
+  $("ins-close").onclick = function () { $("insmask").classList.remove("on"); };
+  $("insmask").onclick = function (ev) { if (ev.target === $("insmask")) $("insmask").classList.remove("on"); };
+  $("ins-body").onclick = async function (ev) {
+    var btn = ev.target.closest("#ins-write");
+    if (!btn) return;
+    btn.disabled = true;
+    var done = 0;
+    for (var i = 0; i < INS_HITS.length; i++) {
+      try {
+        await patchRow(INS_HITS[i].cid, { ins_username: INS_HITS[i].h });
+        done++;
+        var rr = rowOf(INS_HITS[i].cid);
+        if (rr) rr.ins_username = INS_HITS[i].h;
+      } catch (e) {}
+    }
+    toast("已写入 " + done + " 个 INS 账号");
+    INS_HITS = [];
+    renderInsScan();
+    paint();
+  };
 
   /* ---------- 洗库体检 ---------- */
   function openHealth() {
@@ -1077,7 +1255,7 @@
   }
   async function ensureAvatars(ids) {
     var key = (lsGet("kf_yt_key") || "").trim();
-    var miss = ids.filter(function (id) { return id && !(id in AVA); });
+    var miss = ids.filter(function (id) { return id && id.indexOf("UC") === 0 && !(id in AVA); });
     if (!miss.length || !key || AVA_BUSY) return;
     AVA_BUSY = true;
     var added = 0;
@@ -1111,7 +1289,7 @@
         return '<div class="cap' + (r.status === "已引入" ? " glow" : "") + (SEL[r.channel_id] ? " sel" : "") + '" data-cid="' + esc(r.channel_id) + '" style="animation-delay:' + Math.min(i * 12, 300) + 'ms">' +
           '<button class="ck" data-ck="' + esc(r.channel_id) + '" title="选中">✓</button>' +
           avaHtml(r) +
-          '<div class="cap-body"><div class="cap-name">' + esc(r.channel_name || "(无名)") + "</div>" +
+          '<div class="cap-body"><div class="cap-name">' + (isIns(r) ? '<span class="srcb">INS</span>' : "") + esc(r.channel_name || "(无名)") + "</div>" +
           '<div class="cap-cat">' + esc(r.content_category || r.ai_content_category || "无垂类") + "</div></div>" +
           '<div class="cap-sub">' + fmtSubs(r.subscribers) + "</div></div>";
       }).join("") + "</div>";
@@ -1927,7 +2105,7 @@
   var VIEWS = {
     lib: ["网红库", "库内达人、筛选与导出，一屏看完。"],
     yt: ["YouTube 挖掘", "关键词召回 + 四维评分，结果直接入库。"],
-    ins: ["INS 挖掘", "规划中，敬请期待。"],
+    ins: ["INS 挖掘", "粘贴解析录入 · Google 挖生面孔 · 全库 INS 反查"],
     tt: ["TikTok 挖掘", "规划中，敬请期待。"],
     mset: ["挖掘设置", "页数 / 变体 / 订阅区间，改完即生效。"],
     me: ["个人信息设置", "API Key、邮件署名、카카오톡 ID，只存这台电脑。"]
@@ -2492,12 +2670,13 @@ s + " 드림";
   $("ed-ok").onclick = function () { saveEdit(false, false); };
   $("ed-cancel").onclick = function () { $("editmask").classList.remove("on"); };
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape") { $("loginmask").classList.remove("on"); $("editmask").classList.remove("on"); $("mailmask").classList.remove("on"); $("healthmask").classList.remove("on"); $("detmask").classList.remove("on"); if (MN.running) MN.S.stop = true; }
+    if (e.key === "Escape") { $("loginmask").classList.remove("on"); $("editmask").classList.remove("on"); $("mailmask").classList.remove("on"); $("healthmask").classList.remove("on"); $("insmask").classList.remove("on"); $("detmask").classList.remove("on"); if (MN.running) MN.S.stop = true; }
   });
   document.getElementById("q").addEventListener("input", apply);
   document.getElementById("prev").onclick = function () { page--; paint(); };
   document.getElementById("next").onclick = function () { page++; paint(); };
   renderAcct();
+  renderInsQs();
   switchView("lib");
   loadNicks().then(function () {
     renderAcct();
