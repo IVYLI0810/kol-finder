@@ -122,6 +122,19 @@ main::-webkit-scrollbar{width:0}
 .cap .nm{font-size:13px;font-weight:600;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cap .mt{font-size:10px;color:var(--slate);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (max-width:1200px){.caps{grid-template-columns:repeat(3,1fr)}}
+/* PM 全组视角：分段切换 / 人名标签 / 每人进度卡 */
+.seg{display:inline-flex;background:var(--mist);border-radius:999px;padding:3px;gap:2px}
+.seg button{border:0;background:transparent;border-radius:999px;padding:6px 15px;font-size:12px;font-weight:600;color:var(--slate);cursor:pointer;transition:.18s}
+.seg button.on{background:var(--graphite);color:#fff}
+.ownchip{display:inline-flex;align-items:center;gap:5px;font-size:9.5px;font-weight:700;color:var(--slate);background:var(--mist);border-radius:999px;padding:3px 9px 3px 7px;flex:none}
+.ownchip i{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none}
+.tcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin:0 0 18px}
+.tcard{border:0;background:var(--porcelain);border-radius:18px;padding:13px 16px;cursor:pointer;transition:.2s;text-align:left;box-shadow:0 1px 3px rgba(48,48,51,.06)}
+.tcard:hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(48,48,51,.09)}
+.tcard.on{outline:2px solid var(--peri)}
+.tcard .tn{font-size:14px;font-weight:700;display:flex;align-items:center;gap:7px;color:var(--graphite)}
+.tcard .tn i{width:8px;height:8px;border-radius:50%;flex:none}
+.tcard .ts{font-size:11px;color:var(--slate);margin-top:5px;display:block}
 /* 详情页左侧切换栏 */
 .dwrap{display:grid;grid-template-columns:212px 1fr;gap:16px;align-items:start}
 .dside{display:flex;flex-direction:column;gap:8px;position:sticky;top:66px}
@@ -244,7 +257,7 @@ pre.kr{background:rgba(48,48,51,.05);border-radius:14px;padding:16px 18px;font-s
     <div class="wspill"><span class="dot"></span><select id="idSel"></select><span class="sep">›</span><span id="todayLbl"></span></div>
     <div class="right">
       <div class="sbox"><svg class="sic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="gq" placeholder="搜网红 / 频道"><div id="gdrop"></div></div>
-      <span id="verLbl" title="页面版本号：和对接人核对时用" style="font-size:11px;color:#9aa0a6;letter-spacing:.02em;user-select:all">v1222b</span>
+      <span id="verLbl" title="页面版本号：和对接人核对时用" style="font-size:11px;color:#9aa0a6;letter-spacing:.02em;user-select:all">v1222c</span>
       <div class="meav" id="meAv">李</div><button class="btn ghost" id="acctBtn" style="padding:6px 13px;font-size:12.5px">登录</button>
     </div>
   </div>
@@ -334,7 +347,7 @@ async function boot(){
 }
 /* 挖掘站就在同一个仓库里（docs/finder.html），内嵌在左边「达人挖掘」页；用相对路径，本地和线上都能找到 */
 const FINDER_URL=new URL("finder.html",location.href).href;
-let COLLABS=[],INF={},EM={},INFL=[],ME="艾薇李",MEMBERS=[],VIEW="home",ACT={level:"folders",month:null,id:null},CALM=null;
+let COLLABS=[],INF={},EM={},INFL=[],ME="艾薇李",MEMBERS=[],VIEW="home",ACT={level:"folders",month:null,id:null},OWNER="me",CALM=null;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const today=new Date();today.setHours(0,0,0,0);
@@ -353,6 +366,26 @@ async function patch(x,body){if(!needAuth())throw new Error("需要先登录");
  if(!u)throw new Error("写库没生效（0 行被更新）：登录态多半已失效，请点右上「登录」重登后再改");
  Object.assign(x,u);return u;}
 const isF=x=>!!(x.plan_month&&x.plan_month.trim()),isC=x=>x.stage==="已完成";
+/* PM 全组视角：OWNER = "me"（默认，只看自己）/ "all"（全组）/ 某人名（点进度卡筛选）。
+   单独存放、不放进 ACT，是为了在文件夹/月份/详情之间来回跳转时视角不丢。
+   非 PM 永远只能看自己，所以崔士杰/许洋的界面和以前完全一样。 */
+const OWN_COLORS=["#c2507a","#5b8def","#3aa675","#e0a13c","#8a6fd8","#4bb3c0","#d97757","#7a8b99"];
+function ownColor(n){let h=0;const s=String(n||"");for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return OWN_COLORS[h%OWN_COLORS.length];}
+function teamMode(){return isPM()&&OWNER&&OWNER!=="me";}
+function scopeRows(){
+ if(!teamMode())return mine();
+ if(OWNER==="all")return COLLABS;
+ return COLLABS.filter(x=>(x.recruiter||"(空)")===OWNER);}
+function teamCards(){
+ const rows=COLLABS.filter(isF);
+ const openN=n=>rows.filter(x=>(x.recruiter||"(空)")===n&&!isC(x)).length;
+ const names=[...new Set(rows.map(x=>x.recruiter||"(空)"))]
+  .sort((a,b)=>(openN(b)-openN(a))||(a==="(空)"?1:b==="(空)"?-1:a.localeCompare(b,"ko")));
+ return `<div class="tcards">`+names.map(n=>{const rs=rows.filter(x=>(x.recruiter||"(空)")===n);
+  const open=openN(n),late=rs.filter(x=>!isC(x)&&(x.timeline||[]).some(t=>!t.done&&t.to&&new Date(t.to)<today)).length;
+  return `<button class="tcard ${OWNER===n?"on":""}" data-own="${esc(n)}" title="点一下只看 ${esc(n)} 的，再点一下回到全组">
+   <span class="tn"><i style="background:${ownColor(n)}"></i>${esc(n)}</span>
+   <span class="ts">履约中 ${open}${late?` · <b style="color:#c0564f">逾期 ${late}</b>`:""} · 闭环 ${rs.filter(isC).length}</span></button>`;}).join("")+`</div>`;}
 function bucket(x){if(isC(x))return"closed";
  if(!isF(x)){if(x.stage==="洽谈中")return"negotiate";if(x.stage==="已确认")return"confirmed";return"contact";}
  if(x.stage==="已交视频"||x.audit_status)return"review";
@@ -367,7 +400,11 @@ async function load(){
   MEMBERS=[...new Set(COLLABS.map(x=>x.recruiter).filter(Boolean))].sort();
   if(!AUTH&&!MEMBERS.includes(ME)&&MEMBERS.length)ME=MEMBERS[0];
   CALM=mk(today);buildId();render();
- }catch(e){$("#v-home").innerHTML=`<div class="err">连接失败：${esc(e.message)}</div>`;}
+ }catch(e){
+  /* 本地存的登录态失效时，读数据会 401：自动退回只读身份重拉一次，
+     免得整页报「连接失败」却其实只是该重新登录了 */
+  if(AUTH&&/401|403/.test(e.message)){setAuth(null);renderAcct();loginDlg("登录已过期，请重新登录：现在先以只读方式打开");return load();}
+  $("#v-home").innerHTML=`<div class="err">连接失败：${esc(e.message)}</div>`;}
 }
 function buildId(){const s=$("#idSel");
  if(AUTH){s.innerHTML=`<option selected>${esc(ME)}</option>`;s.disabled=true;s.title="已登录：身份跟着账号走，不用手选";}
@@ -484,12 +521,15 @@ function shiftM(d){const[y,m]=CALM.split("-").map(Number);const lim0=mk(today);
 function renderAct(){
  if(ACT.level==="detail")return renderDetail();
  if(ACT.level==="month")return renderMonth();
- const m=mine().filter(isF);
+ const m=scopeRows().filter(isF);
  const months={};m.forEach(x=>{(months[x.plan_month]=months[x.plan_month]||[]).push(x);});
  const keys=Object.keys(months).sort().reverse();
+ const tm=teamMode();
  $("#v-act").innerHTML=`<div class="phead"><div><div class="eyebrow">活动履约</div><h1>履约文件夹</h1>
-   <div class="sub">一个月一个文件夹，点开看当月网红。</div></div><div class="sp"></div>
+   <div class="sub">${tm?"全组视角：点人名卡只看一个人，点胶囊可直接替对方推进度":"一个月一个文件夹，点开看当月网红。"}</div></div><div class="sp"></div>
+   ${isPM()?`<div class="seg" id="ownSeg" style="margin-right:8px"><button data-own="me" class="${tm?"":"on"}">我的</button><button data-own="all" class="${OWNER==="all"?"on":""}">全组</button></div>${tm&&OWNER!=="all"?`<button class="btn ghost" id="ownClr" style="margin-right:8px">只看 ${esc(OWNER)} ✕</button>`:""}`:""}
    <button class="btn ghost" id="hoBtn" style="margin-right:8px" title="只有 PM 能真的执行，其他人点了会提示原因">🔁 整批转交</button><button class="darkpill" id="addBtn">＋ 加入履约</button></div>
+  ${tm?teamCards():""}
   <div class="folders">`+keys.map(k=>{const arr=months[k];
     const od=arr.filter(x=>!isC(x)&&(x.timeline||[]).some(t=>!t.done&&t.to&&new Date(t.to)<today)).length;
     return `<div class="folder" data-m="${k}"><span class="badge">${od?`<span class="pill rose">逾期${od}</span>`:`<span class="pill lime">${arr.filter(isC).length}闭环</span>`}</span>
@@ -497,12 +537,16 @@ function renderAct(){
    +`</div>`;
  $("#v-act").querySelector("#addBtn").onclick=addDlg;
  const hob=$("#v-act").querySelector("#hoBtn");if(hob)hob.onclick=batchHandoverDlg;
+ $("#v-act").querySelectorAll("#ownSeg button").forEach(b=>b.onclick=()=>{OWNER=b.dataset.own;renderAct();});
+ const ocl=$("#v-act").querySelector("#ownClr");if(ocl)ocl.onclick=()=>{OWNER="all";renderAct();};
+ $("#v-act").querySelectorAll(".tcard").forEach(c=>c.onclick=()=>{OWNER=OWNER===c.dataset.own?"all":c.dataset.own;renderAct();});
  $("#v-act").querySelectorAll("[data-m]").forEach(f=>f.onclick=()=>{ACT={level:"month",month:f.dataset.m,id:null};renderAct();});
 }
 function renderMonth(){
- const arr=mine().filter(x=>isF(x)&&x.plan_month===ACT.month);
- $("#v-act").innerHTML=`<div class="crumb"><button data-back>‹ 文件夹</button><span>/</span><b style="color:var(--graphite)">${esc(ACT.month)}</b><span class="pill peri" style="margin-left:6px">${arr.length} 位</span></div>
-  <div class="caps">`+arr.map(x=>`<div class="cap" data-open="${x.id}">${av(x,38)}
+ const arr=scopeRows().filter(x=>isF(x)&&x.plan_month===ACT.month);
+ const tm=teamMode();
+ $("#v-act").innerHTML=`<div class="crumb"><button data-back>‹ 文件夹</button><span>/</span><b style="color:var(--graphite)">${esc(ACT.month)}</b><span class="pill peri" style="margin-left:6px">${arr.length} 位</span>${tm?`<span class="pill plain" style="margin-left:2px">${OWNER==="all"?"全组":esc(OWNER)}</span>`:""}</div>
+  <div class="caps">`+arr.map(x=>`<div class="cap" data-open="${x.id}">${av(x,38)}${tm?`<span class="ownchip"><i style="background:${ownColor(x.recruiter)}"></i>${esc(x.recruiter||"(空)")}</span>`:""}
     <span class="tx"><span class="nm">${esc(x.channel_name||x.channel_id)}</span><span class="mt">${esc(x.category||"—")} · ${fmtN(x.subscribers)} 粉</span></span></div>`).join("")
    +`</div>`;
  $("#v-act").querySelector("[data-back]").onclick=()=>{ACT={level:"folders",month:null,id:null};renderAct();};
@@ -550,7 +594,7 @@ function renderDetail(){
   ["长视频均播",longAvg?fmtN(longAvg):"—"],["短视频均播",shortAvg?fmtN(shortAvg):"—"],
   ["报价",x.price?x.price.toLocaleString():"—"],["邮箱",x.email||"—"],["上传日期",x.submit_actual||"—"]];
  const mList=ACT.month||x.plan_month;
- const peers=mine().filter(r=>isF(r)&&r.plan_month===mList);
+ const peers=scopeRows().filter(r=>isF(r)&&r.plan_month===mList);
  const side=peers.map(p=>`<div class="scap ${p.id===x.id?"on":""}" data-peer="${p.id}">${av(p,30)}<span class="nm">${esc(p.channel_name||p.channel_id)}</span></div>`).join("");
  const steps=(x.timeline||[]).map((t,i)=>{const done=t.done,late=!done&&t.to&&new Date(t.to)<today,fo=(x.timeline||[]).findIndex(s=>!s.done);
   const node=done?"done":late?"late":i===fo?"now":"";
@@ -567,7 +611,7 @@ function renderDetail(){
    <div class="desc">${esc(mo.desc)}${label==="未开启"?" · 灰色锁定":""}</div>
    ${interactive?mo.ui:(mo.done?(mo.view||`<span class="pill lime">✓ 完成</span>`):`<span style="font-size:11px;color:var(--slate)">${i===ai+1?"完成当前环节后解锁":"更后面的环节"}</span>`)}
   </div>`;}).join("");
- $("#v-act").innerHTML=`<div class="crumb"><button data-back>‹ 文件夹</button><span>/</span><b style="color:var(--graphite)">${esc(mList)}</b></div>
+ $("#v-act").innerHTML=`<div class="crumb"><button data-back>‹ 文件夹</button><span>/</span><b style="color:var(--graphite)">${esc(mList)}</b>${isPM()?`<span class="pill plain" style="margin-left:8px">对接人 ${esc(x.recruiter||"—")}</span>`:""}</div>
   <div class="dwrap"><div class="dside"><div class="stitle">同月网红 · 点击切换</div>${side}</div><div>
   <div class="glass" style="padding:24px 26px">
     <div style="display:flex;align-items:center;gap:16px">${av(x,58)}
