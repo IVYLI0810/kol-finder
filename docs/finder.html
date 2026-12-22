@@ -441,7 +441,7 @@
     <button id="next">下一页</button>
   </div>
 
-  <footer>数据源：Supabase · 未登录只读 · 登录后可改状态 / 补邮箱垂类 / 挖掘新达人，改动记操作人</footer>
+  <footer>数据源：Supabase · 未登录看不到数据 · 登录后可改状态 / 补邮箱垂类 / 挖掘新达人，改动记操作人</footer>
   </section>
 
   <section class="view" id="view-yt">
@@ -584,7 +584,7 @@
 <script>
 (function () {
   var URL = "https://webjrwzorxxlqrcrrnro.supabase.co";
-  var KEY = "sb_publishable_eUDicGLoUiNhPO04S6iz8g_UX_SkSCH";
+  var KEY = "sb_publishable_WunuU4P8Vm3TkVN_FraIHA_YPmnYLU9";
   var PAGE = 30;
   var rows = [], view = [], page = 0, status = "全部";
   var AUTH = null;
@@ -718,7 +718,7 @@
         toast("已退出，回到只读");
       };
     } else {
-      el.innerHTML = '<button class="mini solid" id="login">登录</button>';
+      el.innerHTML = '<span class="whoami" style="color:#b0565e" title="数据库已开启权限保护：未登录读不到任何行，页面会是空的">未登录 · 读不到数据</span><button class="mini solid" id="login">登录</button>';
       $("login").onclick = function () {
         $("li-err").textContent = "";
         $("li-pw").value = "";
