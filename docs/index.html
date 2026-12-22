@@ -244,6 +244,7 @@ pre.kr{background:rgba(48,48,51,.05);border-radius:14px;padding:16px 18px;font-s
     <div class="wspill"><span class="dot"></span><select id="idSel"></select><span class="sep">›</span><span id="todayLbl"></span></div>
     <div class="right">
       <div class="sbox"><svg class="sic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="gq" placeholder="搜网红 / 频道"><div id="gdrop"></div></div>
+      <span id="verLbl" title="页面版本号：和对接人核对时用" style="font-size:11px;color:#9aa0a6;letter-spacing:.02em;user-select:all">v1222b</span>
       <div class="meav" id="meAv">李</div><button class="btn ghost" id="acctBtn" style="padding:6px 13px;font-size:12.5px">登录</button>
     </div>
   </div>
@@ -307,13 +308,13 @@ async function doLogin(){
  }catch(e){const b=$("#lgOk");if(b)b.disabled=false;const m=$("#lgErr");if(m)m.textContent="登录失败："+e.message;}
 }
 async function tryRefresh(){
- if(!AUTH||!AUTH.refresh_token)return false;
+ if(!AUTH||!AUTH.refresh_token)return"noauth";
  try{const r=await fetch(`${URL_}/auth/v1/token?grant_type=refresh_token`,{method:"POST",
   headers:{apikey:KEY_,"Content-Type":"application/json"},body:JSON.stringify({refresh_token:AUTH.refresh_token})});
-  if(!r.ok)return false;const d=await r.json();if(!d.access_token)return false;
+  if(!r.ok)return"dead";const d=await r.json();if(!d.access_token)return"dead";
   setAuth({access_token:d.access_token,refresh_token:d.refresh_token||AUTH.refresh_token,email:AUTH.email});
-  return true;
- }catch(e){return false;}
+  return"ok";
+ }catch(e){return"net";}
 }
 function renderAcct(){const btn=$("#acctBtn");if(!btn)return;
  if(AUTH){btn.textContent="退出";btn.title=AUTH.email;}else{btn.textContent="登录";btn.title="登录后才能改数据";}}
@@ -321,11 +322,15 @@ function logout(){setAuth(null);MEMBERS=[...new Set(COLLABS.map(x=>x.recruiter).
  buildId();renderAcct();render();syncDig();toast("已退出：现在是只读");}
 async function boot(){
  try{const s=JSON.parse(localStorage.getItem("kf_auth")||"null");if(s&&s.access_token)setAuth(s);}catch(e){}
- if(AUTH)await tryRefresh();
+ /* 死 token 必须清掉：留着的话写库会被静默丢弃（HTTP 200 但更新 0 行，页面却弹「已保存」） */
+ let dead=false;
+ if(AUTH)dead=(await tryRefresh())==="dead";
+ if(dead)setAuth(null);
  await loadNicks();
  if(AUTH)ME=nickOf(AUTH.email)||ME;
  renderAcct();
  await load();
+ if(dead)loginDlg("登录已过期，请重新登录：不登录的话改动存不进库");
 }
 /* 挖掘站就在同一个仓库里（docs/finder.html），内嵌在左边「达人挖掘」页；用相对路径，本地和线上都能找到 */
 const FINDER_URL=new URL("finder.html",location.href).href;
@@ -344,7 +349,9 @@ async function patch(x,body){if(!needAuth())throw new Error("需要先登录");
  const p=new URLSearchParams({channel_id:`eq.${x.channel_id}`,plan_month:`eq.${x.plan_month||""}`});
  const r=await fetch(`${URL_}/rest/v1/collabs?${p}`,{method:"PATCH",headers:{...H_,Prefer:"return=representation"},body:JSON.stringify(body)});
  if(r.status===401||r.status===403){setAuth(null);renderAcct();loginDlg("登录已过期，请重新登录");throw new Error("登录已过期");}
- if(!r.ok)throw new Error("HTTP "+r.status);const[u]=await r.json();Object.assign(x,u);return u;}
+ if(!r.ok)throw new Error("HTTP "+r.status);const d=await r.json(),u=d&&d[0];
+ if(!u)throw new Error("写库没生效（0 行被更新）：登录态多半已失效，请点右上「登录」重登后再改");
+ Object.assign(x,u);return u;}
 const isF=x=>!!(x.plan_month&&x.plan_month.trim()),isC=x=>x.stage==="已完成";
 function bucket(x){if(isC(x))return"closed";
  if(!isF(x)){if(x.stage==="洽谈中")return"negotiate";if(x.stage==="已确认")return"confirmed";return"contact";}
@@ -482,7 +489,7 @@ function renderAct(){
  const keys=Object.keys(months).sort().reverse();
  $("#v-act").innerHTML=`<div class="phead"><div><div class="eyebrow">活动履约</div><h1>履约文件夹</h1>
    <div class="sub">一个月一个文件夹，点开看当月网红。</div></div><div class="sp"></div>
-   ${isPM()?`<button class="btn ghost" id="hoBtn" style="margin-right:8px">🔁 整批转交</button>`:""}<button class="darkpill" id="addBtn">＋ 加入履约</button></div>
+   <button class="btn ghost" id="hoBtn" style="margin-right:8px" title="只有 PM 能真的执行，其他人点了会提示原因">🔁 整批转交</button><button class="darkpill" id="addBtn">＋ 加入履约</button></div>
   <div class="folders">`+keys.map(k=>{const arr=months[k];
     const od=arr.filter(x=>!isC(x)&&(x.timeline||[]).some(t=>!t.done&&t.to&&new Date(t.to)<today)).length;
     return `<div class="folder" data-m="${k}"><span class="badge">${od?`<span class="pill rose">逾期${od}</span>`:`<span class="pill lime">${arr.filter(isC).length}闭环</span>`}</span>
@@ -566,7 +573,7 @@ function renderDetail(){
     <div style="display:flex;align-items:center;gap:16px">${av(x,58)}
       <div><h1 style="font-size:24px;font-weight:600">${esc(x.channel_name||x.channel_id)}</h1>
         <div style="font-size:11px;color:var(--slate);margin-top:4px">${esc(x.plan_month)} · 负责人 ${esc(x.recruiter||"—")}</div></div>
-      <div style="flex:1"></div><button class="btn ghost" data-act="ytref">🔄 抓数据</button>${isPM()?`<button class="btn ghost" data-act="handover">🔁 转交</button>`:""}<button class="btn ghost" data-act="edit">✏️ 编辑</button><button class="btn kakao" data-act="kakao">💬 Kakao 联系</button></div>
+      <div style="flex:1"></div><button class="btn ghost" data-act="ytref">🔄 抓数据</button><button class="btn ghost" data-act="handover" title="只有 PM 能真的执行，其他人点了会提示原因">🔁 转交</button><button class="btn ghost" data-act="edit">✏️ 编辑</button><button class="btn kakao" data-act="kakao">💬 Kakao 联系</button></div>
     <div class="dmeta">${meta.map(([l,v])=>`<span class="chip"><span class="l">${esc(l)}</span><span class="v">${esc(v)}</span></span>`).join("")}</div>
     <div class="dgrid">
       <div class="glass" style="background:rgba(255,255,255,.6)"><div class="ghead"><h3>履约时间轴</h3><span class="sp"></span><button class="btn ghost" id="njBtn">💬 催稿</button></div><div class="steps">${steps}</div></div>
@@ -637,19 +644,36 @@ function confirmDlg(title,msg,okLabel){return new Promise(res=>{const b=dlg(`<h4
 /* ===== 转交对接人：只有 PM（艾薇李）能操作，前端限制；每次转交在备注里留痕 ===== */
 const PM_MAIL="liwanyi.lwy@alibaba-inc.com";
 function isPM(){return !!(AUTH&&String(AUTH.email||"").toLowerCase()===PM_MAIL);}
+/* 转交只有 PM 能做（前端限制）。按钮对所有人可见，点了才判权限，
+   并把「你现在登录的是谁」说出来 —— 免得按钮凭空消失却查不出原因。 */
+function pmGate(label){
+ if(!AUTH){loginDlg(`请先登录：${label}要登录后才能操作`);return false;}
+ if(isPM())return true;
+ dlg(`<h4>${esc(label)}：权限不够</h4>
+  <div class="msg">${esc(label)}只有 PM（艾薇李 ${esc(PM_MAIL)}）能操作。<br>
+  你现在登录的是：<b>${esc(AUTH.email||"（空）")}</b><br>
+  如果这不是你本人账号，点右上「退出」，再用你自己的邮箱登录一次。</div>
+  <div class="dlgbtns"><button class="btn" id="pgOk">知道了</button></div>`);
+ $("#pgOk").onclick=dlgClose;
+ return false;}
 function teamNicks(){const v=[...new Set(Object.values(NICKS).filter(Boolean))];
  return v.length?v:[...new Set(MEMBERS.filter(Boolean))];}
 /* 按主键 id 写库：历史数据里有些 channel_id 填的是频道名，用 (channel_id,plan_month) 定位会撞车 */
 async function patchById(x,body){if(!needAuth())throw new Error("需要先登录");
+ if(x.id==null)throw new Error("这条记录缺主键 id，写不了库");
  const r=await fetch(`${URL_}/rest/v1/collabs?id=eq.${encodeURIComponent(x.id)}`,
   {method:"PATCH",headers:{...H_,Prefer:"return=representation"},body:JSON.stringify(body)});
  if(r.status===401||r.status===403){setAuth(null);renderAcct();loginDlg("登录已过期，请重新登录");throw new Error("登录已过期");}
  if(!r.ok)throw new Error("HTTP "+r.status);
- const[u]=await r.json();if(u)Object.assign(x,u);return u;}
+ const d=await r.json(),u=d&&d[0];
+ /* 加锁后未登录的写请求不会报错，而是 HTTP 200 + 空数组（0 行被更新）。
+    不拦住的话页面会弹「已转交」，实际库里什么都没变 —— 这是最容易骗过人的假成功。 */
+ if(!u)throw new Error("写库没生效（0 行被更新）：登录态多半已失效，请点右上「登录」重登后再试");
+ Object.assign(x,u);return u;}
 function hoBody(x,to,why){const t=`【转交】${isoOf(today)} ${x.recruiter||"(空)"} → ${to}（${why||"对接人交接"}）`;
  return {recruiter:to,notes:(x.notes||"").trim()?`${x.notes}\n${t}`:t};}
 function handoverDlg(x){
- if(!isPM()){toast("转交对接人只有 PM（艾薇李）能操作");return;}
+ if(!pmGate("转交对接人"))return;
  const from=x.recruiter||"";
  const team=teamNicks().filter(n=>n!==from);
  if(!team.length){toast("没有可选的接手人：先在 team_accounts 里加成员");return;}
@@ -668,7 +692,7 @@ function handoverDlg(x){
   }catch(e){ok.disabled=false;alert("转交失败："+e.message);}};
 }
 function batchHandoverDlg(){
- if(!isPM()){toast("整批转交只有 PM（艾薇李）能操作");return;}
+ if(!pmGate("整批转交"))return;
  const team=teamNicks();
  const openN=o=>COLLABS.filter(x=>(x.recruiter||"(空)")===o&&isF(x)&&!isC(x)).length;
  const owners=[...new Set(COLLABS.map(x=>x.recruiter||"(空)"))]
@@ -682,7 +706,7 @@ function batchHandoverDlg(){
   if(st.scope==="open"&&isC(x))return false;
   return true;});
  const b=dlg(`<h4>🔁 整批转交对接人</h4>
-  <div class="msg" style="margin-bottom:10px">把某个人名下的一批网红一次转给接手人。每条都会在备注里写「【转交】日期 原对接人 → 新对接人」，转错可人工还原。</div>
+  <div class="msg" style="margin-bottom:10px">把某个人名下的一批网红一次转给接手人。每条都会在备注里写「【转交】日期 原对接人 → 新对接人」，转错可人工还原。<br>当前登录：<b>${esc((AUTH&&AUTH.email)||"未登录")}</b></div>
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
    <div class="fld"><label>从谁名下转出</label><select id="bFrom" class="searchbox" style="margin-bottom:0">${owners.map(o=>`<option value="${esc(o)}" ${o===st.from?"selected":""}>${esc(o)}${o==="(空)"?"":" · 履约中未完成 "+openN(o)}</option>`).join("")}</select></div>
    <div class="fld"><label>转给</label><select id="bTo" class="searchbox" style="margin-bottom:0">${team.map(n=>`<option ${n===st.to?"selected":""}>${esc(n)}</option>`).join("")}</select></div></div>
