@@ -10,7 +10,7 @@
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%}
 body{color:var(--graphite);overflow:hidden;font-size:13px;background:linear-gradient(150deg,#EFEAF6 0%,#EAEAEE 45%,#E6E2EF 100%);
- font-family:"Open Sans","Apple SD Gothic Neo","Noto Sans KR","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+ font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Apple SD Gothic Neo","Noto Sans KR",sans-serif;-webkit-font-smoothing:antialiased}
 button{font:inherit;border:0;background:none;cursor:pointer;color:inherit}
 a{color:inherit;text-decoration:none}
 #rail{position:fixed;left:0;top:0;bottom:0;width:var(--rail);z-index:40;display:flex;flex-direction:column;align-items:center;padding:18px 0;gap:12px}
@@ -116,7 +116,7 @@ main::-webkit-scrollbar{width:0}
 .folder .badge{position:absolute;top:16px;right:16px}
 /* 胶囊 */
 .caps{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
-.cap{display:flex;align-items:center;gap:10px;background:var(--porcelain);border-radius:999px;padding:8px 16px 8px 8px;cursor:pointer;transition:.22s;box-shadow:0 1px 3px rgba(48,48,51,.06);min-width:0;overflow:hidden}
+.cap{display:flex;align-items:center;gap:10px;background:var(--porcelain);border-radius:999px;padding:12px 18px 12px 10px;cursor:pointer;transition:.22s;box-shadow:0 1px 3px rgba(48,48,51,.06);min-width:0;overflow:hidden}
 .cap:hover{transform:translateY(-2px);box-shadow:0 6px 16px rgba(48,48,51,.1)}
 .cap .tx{min-width:0}
 .cap .nm{font-size:13px;font-weight:600;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -257,7 +257,7 @@ pre.kr{background:rgba(48,48,51,.05);border-radius:14px;padding:16px 18px;font-s
     <div class="wspill"><span class="dot"></span><select id="idSel"></select><span class="sep">›</span><span id="todayLbl"></span></div>
     <div class="right">
       <div class="sbox"><svg class="sic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="gq" placeholder="搜网红 / 频道"><div id="gdrop"></div></div>
-      <span id="verLbl" title="页面版本号：和对接人核对时用" style="font-size:11px;color:#9aa0a6;letter-spacing:.02em;user-select:all">v1222c</span>
+      <span id="verLbl" title="页面版本号：和对接人核对时用" style="font-size:11px;color:#9aa0a6;letter-spacing:.02em;user-select:all">v1222e</span>
       <div class="meav" id="meAv">李</div><button class="btn ghost" id="acctBtn" style="padding:6px 13px;font-size:12.5px">登录</button>
     </div>
   </div>
@@ -400,6 +400,9 @@ async function load(){
   MEMBERS=[...new Set(COLLABS.map(x=>x.recruiter).filter(Boolean))].sort();
   if(!AUTH&&!MEMBERS.includes(ME)&&MEMBERS.length)ME=MEMBERS[0];
   CALM=mk(today);buildId();render();
+  /* 数据库收紧权限后，未登录读取不会报错，而是被 RLS 静默过滤成 0 行：
+     这里给个明确提示，免得别人以为是空库或者页面坏了 */
+  if(!AUTH&&!COLLABS.length&&!INFL.length)loginDlg("数据库已开启权限保护：登录后才能查看和修改。不登录的话页面是空的");
  }catch(e){
   /* 本地存的登录态失效时，读数据会 401：自动退回只读身份重拉一次，
      免得整页报「连接失败」却其实只是该重新登录了 */
@@ -546,7 +549,7 @@ function renderMonth(){
  const arr=scopeRows().filter(x=>isF(x)&&x.plan_month===ACT.month);
  const tm=teamMode();
  $("#v-act").innerHTML=`<div class="crumb"><button data-back>‹ 文件夹</button><span>/</span><b style="color:var(--graphite)">${esc(ACT.month)}</b><span class="pill peri" style="margin-left:6px">${arr.length} 位</span>${tm?`<span class="pill plain" style="margin-left:2px">${OWNER==="all"?"全组":esc(OWNER)}</span>`:""}</div>
-  <div class="caps">`+arr.map(x=>`<div class="cap" data-open="${x.id}">${av(x,38)}${tm?`<span class="ownchip"><i style="background:${ownColor(x.recruiter)}"></i>${esc(x.recruiter||"(空)")}</span>`:""}
+  <div class="caps">`+arr.map(x=>`<div class="cap" data-open="${x.id}">${av(x,40)}${tm?`<span class="ownchip"><i style="background:${ownColor(x.recruiter)}"></i>${esc(x.recruiter||"(空)")}</span>`:""}
     <span class="tx"><span class="nm">${esc(x.channel_name||x.channel_id)}</span><span class="mt">${esc(x.category||"—")} · ${fmtN(x.subscribers)} 粉</span></span></div>`).join("")
    +`</div>`;
  $("#v-act").querySelector("[data-back]").onclick=()=>{ACT={level:"folders",month:null,id:null};renderAct();};
