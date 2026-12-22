@@ -482,13 +482,14 @@ function renderAct(){
  const keys=Object.keys(months).sort().reverse();
  $("#v-act").innerHTML=`<div class="phead"><div><div class="eyebrow">活动履约</div><h1>履约文件夹</h1>
    <div class="sub">一个月一个文件夹，点开看当月网红。</div></div><div class="sp"></div>
-   <button class="darkpill" id="addBtn">＋ 加入履约</button></div>
+   ${isPM()?`<button class="btn ghost" id="hoBtn" style="margin-right:8px">🔁 整批转交</button>`:""}<button class="darkpill" id="addBtn">＋ 加入履约</button></div>
   <div class="folders">`+keys.map(k=>{const arr=months[k];
     const od=arr.filter(x=>!isC(x)&&(x.timeline||[]).some(t=>!t.done&&t.to&&new Date(t.to)<today)).length;
     return `<div class="folder" data-m="${k}"><span class="badge">${od?`<span class="pill rose">逾期${od}</span>`:`<span class="pill lime">${arr.filter(isC).length}闭环</span>`}</span>
      <div class="fic">📁</div><h4>${esc(k)}</h4><div class="n">${arr.length} 位网红 · 履约中 ${arr.filter(x=>!isC(x)).length}</div></div>`;}).join("")
    +`</div>`;
  $("#v-act").querySelector("#addBtn").onclick=addDlg;
+ const hob=$("#v-act").querySelector("#hoBtn");if(hob)hob.onclick=batchHandoverDlg;
  $("#v-act").querySelectorAll("[data-m]").forEach(f=>f.onclick=()=>{ACT={level:"month",month:f.dataset.m,id:null};renderAct();});
 }
 function renderMonth(){
@@ -565,7 +566,7 @@ function renderDetail(){
     <div style="display:flex;align-items:center;gap:16px">${av(x,58)}
       <div><h1 style="font-size:24px;font-weight:600">${esc(x.channel_name||x.channel_id)}</h1>
         <div style="font-size:11px;color:var(--slate);margin-top:4px">${esc(x.plan_month)} · 负责人 ${esc(x.recruiter||"—")}</div></div>
-      <div style="flex:1"></div><button class="btn ghost" data-act="ytref">🔄 抓数据</button><button class="btn ghost" data-act="edit">✏️ 编辑</button><button class="btn kakao" data-act="kakao">💬 Kakao 联系</button></div>
+      <div style="flex:1"></div><button class="btn ghost" data-act="ytref">🔄 抓数据</button>${isPM()?`<button class="btn ghost" data-act="handover">🔁 转交</button>`:""}<button class="btn ghost" data-act="edit">✏️ 编辑</button><button class="btn kakao" data-act="kakao">💬 Kakao 联系</button></div>
     <div class="dmeta">${meta.map(([l,v])=>`<span class="chip"><span class="l">${esc(l)}</span><span class="v">${esc(v)}</span></span>`).join("")}</div>
     <div class="dgrid">
       <div class="glass" style="background:rgba(255,255,255,.6)"><div class="ghead"><h3>履约时间轴</h3><span class="sp"></span><button class="btn ghost" id="njBtn">💬 催稿</button></div><div class="steps">${steps}</div></div>
@@ -593,6 +594,7 @@ function renderDetail(){
    if(a==="kakao"){const nm=x.channel_name||x.channel_id;try{await navigator.clipboard.writeText(nm);}catch(e){}
      window.open("kakaotalk://launch","_blank");toast("已复制「"+nm+"」；没自动打开=本机没装 KakaoTalk，去 PC 客户端粘贴搜索");return;}
    if(a==="edit"){editDlg(x);return;}
+   if(a==="handover"){handoverDlg(x);return;}
    if(a==="ytref"){refreshVids(x);return;}
    const CF={gmcpass:["GMC 校验通过","保存商品链接并把 GMC 状态置为「校验通过」，写入生产库。"],
     order:["确认已下单","标记已下单寄样，写入生产库，不可自动撤销。"],
@@ -632,6 +634,92 @@ function confirmDlg(title,msg,okLabel){return new Promise(res=>{const b=dlg(`<h4
  <div class="dlgbtns"><button class="btn ghost" id="dNo">取消</button><button class="btn" id="dYes">${esc(okLabel||"确认")}</button></div>`);
  b.querySelector("#dNo").onclick=()=>{dlgClose();res(false);};
  b.querySelector("#dYes").onclick=()=>{dlgClose();res(true);};});}
+/* ===== 转交对接人：只有 PM（艾薇李）能操作，前端限制；每次转交在备注里留痕 ===== */
+const PM_MAIL="liwanyi.lwy@alibaba-inc.com";
+function isPM(){return !!(AUTH&&String(AUTH.email||"").toLowerCase()===PM_MAIL);}
+function teamNicks(){const v=[...new Set(Object.values(NICKS).filter(Boolean))];
+ return v.length?v:[...new Set(MEMBERS.filter(Boolean))];}
+/* 按主键 id 写库：历史数据里有些 channel_id 填的是频道名，用 (channel_id,plan_month) 定位会撞车 */
+async function patchById(x,body){if(!needAuth())throw new Error("需要先登录");
+ const r=await fetch(`${URL_}/rest/v1/collabs?id=eq.${encodeURIComponent(x.id)}`,
+  {method:"PATCH",headers:{...H_,Prefer:"return=representation"},body:JSON.stringify(body)});
+ if(r.status===401||r.status===403){setAuth(null);renderAcct();loginDlg("登录已过期，请重新登录");throw new Error("登录已过期");}
+ if(!r.ok)throw new Error("HTTP "+r.status);
+ const[u]=await r.json();if(u)Object.assign(x,u);return u;}
+function hoBody(x,to,why){const t=`【转交】${isoOf(today)} ${x.recruiter||"(空)"} → ${to}（${why||"对接人交接"}）`;
+ return {recruiter:to,notes:(x.notes||"").trim()?`${x.notes}\n${t}`:t};}
+function handoverDlg(x){
+ if(!isPM()){toast("转交对接人只有 PM（艾薇李）能操作");return;}
+ const from=x.recruiter||"";
+ const team=teamNicks().filter(n=>n!==from);
+ if(!team.length){toast("没有可选的接手人：先在 team_accounts 里加成员");return;}
+ const b=dlg(`<h4>🔁 转交对接人</h4>
+  <div class="msg" style="margin-bottom:10px">${esc(x.channel_name||x.channel_id)} · ${esc(x.plan_month||"洽谈池")} · ${esc(x.stage||"—")} · 现在挂在 ${esc(from||"（空）")} 名下</div>
+  <div class="fld"><label>转给</label><select id="hoWho" class="searchbox" style="margin-bottom:0">${team.map(n=>`<option>${esc(n)}</option>`).join("")}</select></div>
+  <div class="fld"><label>原因（写进这位网红的备注，留痕）</label><input id="hoWhy" value="对接人交接"></div>
+  <div class="dlgbtns"><button class="btn ghost" id="hoNo">取消</button><button class="btn" id="hoOk">确认转交</button></div>`);
+ b.querySelector("#hoNo").onclick=dlgClose;
+ b.querySelector("#hoOk").onclick=async()=>{
+  const to=b.querySelector("#hoWho").value,why=b.querySelector("#hoWhy").value.trim()||"对接人交接";
+  const ok=b.querySelector("#hoOk");ok.disabled=true;
+  try{await patchById(x,hoBody(x,to,why));dlgClose();toast(`已把 ${x.channel_name||x.channel_id} 转给 ${to}`);
+   if(from===ME&&to!==ME){ACT={level:"month",month:x.plan_month||null,id:null};render();}
+   else render();
+  }catch(e){ok.disabled=false;alert("转交失败："+e.message);}};
+}
+function batchHandoverDlg(){
+ if(!isPM()){toast("整批转交只有 PM（艾薇李）能操作");return;}
+ const team=teamNicks();
+ const openN=o=>COLLABS.filter(x=>(x.recruiter||"(空)")===o&&isF(x)&&!isC(x)).length;
+ const owners=[...new Set(COLLABS.map(x=>x.recruiter||"(空)"))]
+  .sort((a,b)=>(openN(b)-openN(a))||(a==="(空)"?1:b==="(空)"?-1:a.localeCompare(b,"ko")));
+ const months=[...new Set(COLLABS.filter(isF).map(x=>x.plan_month))].sort().reverse();
+ const st={from:owners.find(o=>!team.includes(o)&&openN(o)>0)||owners[0]||"",to:team[0]||"",scope:"open",month:"",why:"离职交接"};
+ const match=()=>COLLABS.filter(x=>{
+  if((x.recruiter||"(空)")!==st.from)return false;
+  if(st.scope!=="all"&&!isF(x))return false;
+  if(st.month&&x.plan_month!==st.month)return false;
+  if(st.scope==="open"&&isC(x))return false;
+  return true;});
+ const b=dlg(`<h4>🔁 整批转交对接人</h4>
+  <div class="msg" style="margin-bottom:10px">把某个人名下的一批网红一次转给接手人。每条都会在备注里写「【转交】日期 原对接人 → 新对接人」，转错可人工还原。</div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+   <div class="fld"><label>从谁名下转出</label><select id="bFrom" class="searchbox" style="margin-bottom:0">${owners.map(o=>`<option value="${esc(o)}" ${o===st.from?"selected":""}>${esc(o)}${o==="(空)"?"":" · 履约中未完成 "+openN(o)}</option>`).join("")}</select></div>
+   <div class="fld"><label>转给</label><select id="bTo" class="searchbox" style="margin-bottom:0">${team.map(n=>`<option ${n===st.to?"selected":""}>${esc(n)}</option>`).join("")}</select></div></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+   <div class="fld"><label>范围</label><select id="bScope" class="searchbox" style="margin-bottom:0">
+     <option value="open">履约中 · 不含已完成（推荐）</option>
+     <option value="done">履约中 · 含已完成</option>
+     <option value="all">全部 · 含洽谈池</option></select></div>
+   <div class="fld"><label>月份</label><select id="bMonth" class="searchbox" style="margin-bottom:0">
+     <option value="">全部月份</option>${months.map(m=>`<option>${esc(m)}</option>`).join("")}</select></div></div>
+  <div class="fld"><label>原因</label><input id="bWhy" value="${esc(st.why)}"></div>
+  <div class="msg" id="bPrev" style="min-height:40px"></div>
+  <div class="dlgbtns"><button class="btn ghost" id="bNo">取消</button><button class="btn" id="bOk">确认整批转交</button></div>`,true);
+ const prev=()=>{const list=match();const nm=list.slice(0,6).map(x=>esc(x.channel_name||x.channel_id)).join("、");
+  b.querySelector("#bPrev").innerHTML=list.length
+   ?`将转走 <b style="color:var(--peri)">${list.length}</b> 条：${nm}${list.length>6?` 等 ${list.length} 条`:""}`
+   :`这个组合下没有符合条件的记录（0 条）`;
+  b.querySelector("#bOk").disabled=!list.length;};
+ const bind=(id,key,after)=>{const el=b.querySelector(id);el.onchange=()=>{st[key]=el.value;if(after)after();prev();};};
+ bind("#bFrom","from",()=>{const ms=[...new Set(COLLABS.filter(x=>(x.recruiter||"(空)")===st.from&&isF(x)).map(x=>x.plan_month))].sort().reverse();
+  b.querySelector("#bMonth").innerHTML=`<option value="">全部月份</option>`+ms.map(m=>`<option>${esc(m)}</option>`).join("");st.month="";});
+ bind("#bTo","to");bind("#bScope","scope");bind("#bMonth","month");
+ b.querySelector("#bNo").onclick=dlgClose;
+ b.querySelector("#bOk").onclick=async()=>{
+  const list=match();if(!list.length)return;
+  const why=b.querySelector("#bWhy").value.trim()||"对接人交接";
+  if(!await confirmDlg("确认整批转交",`${list.length} 条记录将从「${st.from}」转给「${st.to}」，写入生产库。`,`转交 ${list.length} 条`))return;
+  const ok=b.querySelector("#bOk");ok.disabled=true;const pv=b.querySelector("#bPrev");
+  let done=0,fail=0;
+  for(let i=0;i<list.length;i+=5){
+   await Promise.all(list.slice(i,i+5).map(async x=>{
+    try{await patchById(x,hoBody(x,st.to,why));done++;}catch(e){fail++;}}));
+   pv.innerHTML=`正在转交… ${done+fail}/${list.length}${fail?`（失败 ${fail}）`:""}`;}
+  dlgClose();render();
+  toast(fail?`转交完成：成功 ${done} 条，失败 ${fail} 条`:`已把 ${done} 条从 ${st.from} 转给 ${st.to}`);};
+ prev();
+}
 function tlTemplate(){const d=n=>{const t=new Date(today);t.setDate(t.getDate()+n);return isoOf(t);};
  return [{cn:"选品与采购",ko:"",from:d(0),to:d(3),done:false,note:""},
   {cn:"初稿交付",ko:"",from:d(4),to:d(12),done:false,note:""},
