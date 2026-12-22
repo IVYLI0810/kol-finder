@@ -284,7 +284,7 @@ function step(now){const dt=Math.min((now-last)/1000,1/30);last=now;let any=fals
  raf=any?nextFrame(step):null;if(raf==null)last=performance.now();}
 function toast(m){const t=$("#toast");t.textContent=m;t.style.opacity="1";clearTimeout(t._t);t._t=setTimeout(()=>t.style.opacity="0",2200);}
 /* 数据 */
-const URL_="https://webjrwzorxxlqrcrrnro.supabase.co",KEY_="sb_publishable_eUDicGLoUiNhPO04S6iz8g_UX_SkSCH";
+const URL_="https://webjrwzorxxlqrcrrnro.supabase.co",KEY_="sb_publishable_WunuU4P8Vm3TkVN_FraIHA_YPmnYLU9";
 const H_={apikey:KEY_,Authorization:`Bearer ${KEY_}`,"Content-Type":"application/json"};
 /* ===== 登录：和挖掘站同一套 Supabase 账号；登录后才有写权限 ===== */
 let AUTH=null,NICKS={};
