@@ -401,6 +401,9 @@ class InfluencerDB:
             or channel_data.get("ai_content_category", ""),
             "subscribers": channel_data.get("subscribers", 0),
             "avg_views_30d": channel_data.get("avg_views_30d", 0),
+            "avg_views_short": channel_data.get("avg_views_short", 0),
+            "avg_views_long": channel_data.get("avg_views_long", 0),
+            "shorts_count": channel_data.get("shorts_count", 0),
             "view_sub_ratio": channel_data.get("view_sub_ratio", 0),
             "last_upload": channel_data.get("last_upload", ""),
             "score_total": channel_data.get("scores", {}).get("total", 0),
@@ -672,6 +675,9 @@ class InfluencerDB:
         elif new_data:
             update_data["subscribers"] = new_data.get("subscribers", 0)
             update_data["avg_views_30d"] = new_data.get("avg_views_30d", 0)
+            update_data["avg_views_short"] = new_data.get("avg_views_short", 0)
+            update_data["avg_views_long"] = new_data.get("avg_views_long", 0)
+            update_data["shorts_count"] = new_data.get("shorts_count", 0)
             update_data["view_sub_ratio"] = new_data.get("view_sub_ratio", 0)
             update_data["last_upload"] = new_data.get("last_upload", "")
             update_data["score_total"] = new_data.get("scores", {}).get("total", 0)
@@ -803,6 +809,9 @@ class InfluencerDB:
                 or info.get("ai_content_category", ""),
                 "subscribers": info.get("subscribers", 0),
                 "avg_views_30d": info.get("avg_views_30d", 0),
+                "avg_views_short": info.get("avg_views_short", 0),
+                "avg_views_long": info.get("avg_views_long", 0),
+                "shorts_count": info.get("shorts_count", 0),
                 "view_sub_ratio": info.get("view_sub_ratio", 0),
                 "last_upload": info.get("last_upload", ""),
                 "score_total": info.get("scores", {}).get("total", 0),
@@ -929,6 +938,9 @@ class InfluencerDB:
                             "content_category": str(f.get("content_category") or ""),
                             "subscribers": f.get("subscribers") or 0,
                             "avg_views_30d": f.get("avg_views_30d") or 0,
+                            "avg_views_short": f.get("avg_views_short") or 0,
+                            "avg_views_long": f.get("avg_views_long") or 0,
+                            "shorts_count": f.get("shorts_count") or 0,
                             "view_sub_ratio": f.get("view_sub_ratio") or 0,
                             "last_upload": str(f.get("last_upload") or ""),
                             "score_total": (f.get("scores") or {}).get("total", 0),
