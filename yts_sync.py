@@ -33,12 +33,20 @@ def _supa():
     if not url:
         url = "https://webjrwzorxxlqrcrrnro.supabase.co"
     if not key:
-        key = "sb_publishable_eUDicGLoUiNhPO04S6iz8g_UX_SkSCH"
+        key = "sb_publishable_WunuU4P8Vm3TkVN_FraIHA_YPmnYLU9"
     return url.rstrip("/"), key
 
 
 _SUPA_URL, _SUPA_KEY = _supa()
 _H = {"apikey": _SUPA_KEY, "Authorization": f"Bearer {_SUPA_KEY}"}
+
+
+def set_token(access_token):
+    """collabs 表现在也上了门禁：匿名读不到。登录后由 app 注入用户 JWT，
+    后续读 collabs 都带这把登录凭证（apikey 仍是公共 key）。"""
+    global _H
+    if access_token:
+        _H = {"apikey": _SUPA_KEY, "Authorization": f"Bearer {access_token}"}
 
 
 # ---------- 归一化（保留原逻辑）----------
