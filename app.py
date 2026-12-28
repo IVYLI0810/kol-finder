@@ -204,7 +204,7 @@ def _xlsx_df(rows) -> "pd.DataFrame":
 # Supabase 的 anon key 是设计成可以公开的，只能读写咱们建的表，放心。
 # ============================================================
 SUPABASE_URL = "https://webjrwzorxxlqrcrrnro.supabase.co"
-SUPABASE_KEY = "sb_publishable_eUDicGLoUiNhPO04S6iz8g_UX_SkSCH"  # 团队公共key，已配置好
+SUPABASE_KEY = "sb_publishable_WunuU4P8Vm3TkVN_FraIHA_YPmnYLU9"  # 团队公共key（2026-12 数据库上锁后换的新钥匙）
 
 # ============================================================
 # 页面配置
@@ -1241,6 +1241,83 @@ if "local_db" not in st.session_state:
 
 
 # ============================================================
+# Supabase 登录门禁（数据库已上锁：匿名读不到数据，读写都要带登录凭证）
+# ============================================================
+
+def _sb_token_post(path, payload):
+    return requests.post(f"{SUPABASE_URL}{path}", json=payload, timeout=20,
+                         headers={"apikey": SUPABASE_KEY,
+                                  "Content-Type": "application/json"})
+
+
+def _sb_store_session(d, fallback_mail):
+    st.session_state.sb_token = d["access_token"]
+    st.session_state.sb_refresh = d.get("refresh_token") or ""
+    # access token 约 1 小时过期，提前 2 分钟视为失效 → 自动续期
+    st.session_state.sb_expiry = time.time() + int(d.get("expires_in") or 3600) - 120
+    st.session_state.sb_email = ((d.get("user") or {}).get("email")) or fallback_mail
+
+
+def _sb_clear_session():
+    for _k in ("sb_token", "sb_refresh", "sb_expiry"):
+        st.session_state.pop(_k, None)
+
+
+def _sb_try_refresh():
+    if not st.session_state.get("sb_refresh"):
+        return False
+    try:
+        r = _sb_token_post("/auth/v1/token?grant_type=refresh_token",
+                           {"refresh_token": st.session_state.sb_refresh})
+        if r.status_code != 200:
+            return False
+        _sb_store_session(r.json(), st.session_state.get("sb_email", ""))
+        return True
+    except Exception:
+        return False
+
+
+def sb_login_gate():
+    """未登录：渲染登录框并停住整页；已登录：保证 token 新鲜并同步给 yts_sync。"""
+    if st.session_state.get("sb_token") and time.time() > st.session_state.get("sb_expiry", 0):
+        if not _sb_try_refresh():
+            _sb_clear_session()
+    if st.session_state.get("sb_token"):
+        try:
+            import yts_sync as _yts_sync
+            _yts_sync.set_token(st.session_state.sb_token)
+        except Exception:
+            pass
+        return
+    st.markdown("### 🔐 团队登录")
+    st.caption("网红库已开启权限保护：用团队账号（和网页版同一个邮箱密码）登录后才能查看和修改数据。")
+    with st.form("sb_login_form"):
+        _mail = st.text_input("账号邮箱", value=st.session_state.get("sb_email", ""))
+        _pw = st.text_input("密码", type="password")
+        _ok = st.form_submit_button("登录", type="primary")
+    if _ok:
+        if not _mail.strip() or not _pw:
+            st.error("邮箱和密码都要填")
+        else:
+            try:
+                r = _sb_token_post("/auth/v1/token?grant_type=password",
+                                   {"email": _mail.strip(), "password": _pw})
+                d = r.json() if r.text else {}
+                if r.status_code == 200 and d.get("access_token"):
+                    _sb_store_session(d, _mail.strip())
+                    st.rerun()
+                else:
+                    st.error("登录失败：" + (d.get("error_description") or d.get("msg")
+                                            or f"账号或密码不对（HTTP {r.status_code}）"))
+            except Exception as e:
+                st.error(f"网络错误：{e}")
+    st.stop()
+
+
+sb_login_gate()
+
+
+# ============================================================
 # 数据库连接
 # ============================================================
 
@@ -1256,6 +1333,7 @@ def get_db():
                 st.session_state.db = InfluencerDB(
                     st.session_state.supabase_url, st.session_state.supabase_key
                 )
+            st.session_state.db.client.postgrest.auth(st.session_state.sb_token)
             return st.session_state.db
         except Exception:
             return None
@@ -1273,6 +1351,7 @@ def get_naver_db():
                 st.session_state.naver_db = NaverInfluencerDB(
                     st.session_state.supabase_url, st.session_state.supabase_key
                 )
+            st.session_state.naver_db.client.postgrest.auth(st.session_state.sb_token)
             return st.session_state.naver_db
         except Exception:
             return None
@@ -1398,12 +1477,14 @@ def _nv_table_guidance(tag: str = "top"):
 
 
 @st.cache_data(ttl=180, show_spinner=False)
-def _get_all_records_cached(db_url, db_key):
+def _get_all_records_cached(db_url, db_key, sb_token):
     """带缓存的全表读取：原来导出/批量操作每次点都全表 select("*") 拉一遍。
     返回 (记录, 本次是否读取失败)。失败结果必须由调用方事后 clear ——
     在函数体里 clear 是无效的，Streamlit 是等函数返回后才把结果写进缓存。"""
     from database import InfluencerDB
     db = InfluencerDB(db_url, db_key)
+    if sb_token:
+        db.client.postgrest.auth(sb_token)
     rows = db.get_all()
     return rows, getattr(db, "last_query_failed", False)
 
@@ -1414,7 +1495,8 @@ def get_all_records_safe() -> tuple:
     if not db:
         return st.session_state.local_db, False
     rows, failed = _get_all_records_cached(st.session_state.supabase_url,
-                                           st.session_state.supabase_key)
+                                           st.session_state.supabase_key,
+                                           st.session_state.sb_token)
     if failed:
         _get_all_records_cached.clear()   # 一次网络抖动不能把空表挂满 3 分钟
     return rows, failed
@@ -1426,12 +1508,14 @@ def get_all_records() -> list[dict]:
 
 
 @st.cache_data(ttl=180, show_spinner=False)
-def _count_records(db_url, db_key, status, category_tuple, content_category_tuple,
+def _count_records(db_url, db_key, sb_token, status, category_tuple, content_category_tuple,
                    discoverer, discoverer_name, name_q):
     """带缓存的筛选计数（内部临时创建 DB 连接，避免 session_state 不可哈希问题）。
     返回 (数量, 本次查询是否失败)。失败结果由调用方负责 clear。"""
     from database import InfluencerDB
     db = InfluencerDB(db_url, db_key)
+    if sb_token:
+        db.client.postgrest.auth(sb_token)
     n = db.count_records(
         status=status,
         category=list(category_tuple) if category_tuple else None,
@@ -1444,13 +1528,15 @@ def _count_records(db_url, db_key, status, category_tuple, content_category_tupl
 
 
 @st.cache_data(ttl=180, show_spinner=False)
-def _get_paginated_records(db_url, db_key, page, page_size, status, category_tuple,
+def _get_paginated_records(db_url, db_key, sb_token, page, page_size, status, category_tuple,
                            content_category_tuple,
                            discoverer, discoverer_name, sort_by, descending, name_q):
     """带缓存的分页查询（内部临时创建 DB 连接）。返回 (记录, 是否失败)；
     失败结果由调用方负责 clear，否则一次抖动会让列表连续几分钟显示成空库"""
     from database import InfluencerDB
     db = InfluencerDB(db_url, db_key)
+    if sb_token:
+        db.client.postgrest.auth(sb_token)
     rows = db.get_records_paginated(
         page=page,
         page_size=page_size,
@@ -1486,21 +1572,25 @@ def get_full_keyword_library() -> dict:
 
 
 @st.cache_data(ttl=60, show_spinner=False)
-def _get_dedup_records(db_url, db_key):
+def _get_dedup_records(db_url, db_key, sb_token):
     """带缓存的去重轻量记录查询（搜索页用，避免全表拉取）。
     返回 (记录, 是否失败)：失败会返回空表，若不告诉调用方，搜索页会把
     已在库的频道全当成新频道（去重标记全错），且这个错要挂满 60 秒。"""
     from database import InfluencerDB
     db = InfluencerDB(db_url, db_key)
+    if sb_token:
+        db.client.postgrest.auth(sb_token)
     return db.get_dedup_records(), getattr(db, "last_query_failed", False)
 
 
 @st.cache_data(ttl=180, show_spinner=False)
-def _count_all_statuses(db_url, db_key):
+def _count_all_statuses(db_url, db_key, sb_token):
     """带缓存的全状态计数：一次请求拿到 总数+各状态数量（原来要发3次请求）。
     返回 (统计dict, 是否失败)；失败结果由调用方负责 clear。"""
     from database import InfluencerDB
     db = InfluencerDB(db_url, db_key)
+    if sb_token:
+        db.client.postgrest.auth(sb_token)
     if hasattr(db, "count_by_status"):
         out = db.count_by_status()
     else:
@@ -2149,6 +2239,12 @@ def _render_result_card(ch: dict, rank: int, key_prefix: str):
 # ============================================================
 
 with st.sidebar:
+    # ---------- 当前登录账号 + 退出 ----------
+    st.markdown(f"🔐 已登录：`{st.session_state.get('sb_email','')}`")
+    if st.button("退出登录", key="sb_logout", use_container_width=True):
+        _sb_clear_session()
+        st.rerun()
+
     # ---------- 名字：下拉快选 / 新成员登记，记住在网址里 ----------
     st.markdown("### 👋 先选个名字")
     st.caption("填一次就行")
@@ -2618,7 +2714,8 @@ with tab_search:
         db = get_db()
         if db:
             db_records, _dd_fail = _get_dedup_records(
-                st.session_state.supabase_url, st.session_state.supabase_key
+                st.session_state.supabase_url, st.session_state.supabase_key,
+                st.session_state.sb_token
             )
             if _dd_fail:
                 _get_dedup_records.clear()   # 失败结果不能进缓存，下一次交互立刻重试
@@ -3057,6 +3154,7 @@ def _library_fragment():
     if db:
         status_counts, _counts_failed = _count_all_statuses(
             st.session_state.supabase_url, st.session_state.supabase_key,
+            st.session_state.sb_token,
         )
         if _counts_failed:
             # 失败的那次结果必须踢出缓存，否则恢复之前会一直显示"没连上"（ttl 180s）
@@ -3159,6 +3257,7 @@ def _library_fragment():
         if db:
             filtered_count, _cnt_fail = _count_records(
                 st.session_state.supabase_url, st.session_state.supabase_key,
+                st.session_state.sb_token,
                 status, category, content_category, discoverer, user_name,
                 name_q,
             )
@@ -3168,6 +3267,7 @@ def _library_fragment():
             page = max(1, min(page, total_pages))
             records_page, _pg_fail = _get_paginated_records(
                 st.session_state.supabase_url, st.session_state.supabase_key,
+                st.session_state.sb_token,
                 page, page_size, status, category, content_category,
                 discoverer, user_name, sort_by, True, name_q,
             )
