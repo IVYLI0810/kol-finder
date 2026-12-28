@@ -171,7 +171,6 @@ from youtube_api import (
     QuotaTracker, search_and_verify, get_channels, verify_channel,
     score_channel, search_videos, should_exclude, resolve_channel_ids,
     CATEGORY_KEYWORDS, VALUE_KEYWORDS, DEFAULT_CONFIG, estimate_search_cost,
-    expand_keyword, SEARCH_VARIANTS,
     split_main_pending, split_line_date, split_line_meta, parse_import_excel,
 )
 from ai_analyzer import (analyze_channels, ai_ready, AI_CATEGORY_TABLE, CATEGORY_EN_MAP, DASHSCOPE_MODEL,
@@ -1083,6 +1082,9 @@ def _refresh_one_channel(channel_id: str, channel_name: str, category: str, owne
                     if lr.get("channel_id") == channel_id:
                         lr["subscribers"] = result.get("subscribers", lr.get("subscribers", 0))
                         lr["avg_views_30d"] = result.get("avg_views_30d", lr.get("avg_views_30d", 0))
+                        lr["avg_views_short"] = result.get("avg_views_short", 0)
+                        lr["avg_views_long"] = result.get("avg_views_long", 0)
+                        lr["shorts_count"] = result.get("shorts_count", 0)
                         lr["view_sub_ratio"] = result.get("view_sub_ratio", lr.get("view_sub_ratio", 0))
                         lr["last_upload"] = result.get("last_upload", lr.get("last_upload", ""))
                         lr["score_total"] = result["scores"].get("total", lr.get("score_total", 0))
@@ -2067,6 +2069,14 @@ def _render_result_card(ch: dict, rank: int, key_prefix: str):
     # 代表视频标题（清理特殊符号，防止破坏排版）
     titles_clean = " / ".join(_safe(t) for t in ch.get("recent_titles", [])[:3])
 
+    # 均播小字：有长/短拆分时带上（旧数据没这俩字段就只显示总数）
+    _lv, _sv = ch.get("avg_views_long"), ch.get("avg_views_short")
+    if _lv is not None and _sv is not None and (_lv or _sv):
+        _sc = int(ch.get("shorts_count") or 0)
+        _views_k = f"近10条均播｜长 {_lv:,}·短 {_sv:,}" + (f"（{_sc}条Shorts）" if _sc else "")
+    else:
+        _views_k = "近10条均播"
+
     _render_html(f"""
     <div class="channel-card">
         <div class="card-head">
@@ -2093,7 +2103,7 @@ def _render_result_card(ch: dict, rank: int, key_prefix: str):
         </div>
         <div class="stat-grid">
             <div class="stat-pill stat-p1">📺 {ch['subscribers']:,}<span class="k">订阅数</span></div>
-            <div class="stat-pill stat-p2">👁 {ch['avg_views_30d']:,}<span class="k">近10条均播</span></div>
+            <div class="stat-pill stat-p2">👁 {ch['avg_views_30d']:,}<span class="k">{_views_k}</span></div>
             <div class="stat-pill stat-p3">📈 {ch['view_sub_ratio']}%<span class="k">播/订比</span></div>
             <div class="stat-pill stat-p4">🕐 {ch['last_upload_days_ago']}天前<span class="k">最近更新</span></div>
         </div>
@@ -2883,8 +2893,10 @@ with tab_search:
                     _f_score = st.slider("最低评分", 0, 100,
                                          st.session_state.res_min_score, step=5)
                 with col_f2:
-                    _f_sort = st.selectbox("排序", ["综合评分", "订阅量", "近10条均播", "最近更新"],
-                                           index=["综合评分", "订阅量", "近10条均播", "最近更新"].index(st.session_state.res_sort))
+                    _f_sort_opts = ["综合评分", "订阅量", "近10条均播", "长视频均播", "短视频均播", "最近更新"]
+                    _f_sort = st.selectbox("排序", _f_sort_opts,
+                                           index=_f_sort_opts.index(st.session_state.res_sort)
+                                           if st.session_state.res_sort in _f_sort_opts else 0)
                 with col_f3:
                     _f_apply = st.form_submit_button("应用筛选", use_container_width=True)
                 if _f_apply:
@@ -2899,6 +2911,8 @@ with tab_search:
                 "综合评分": lambda x: x["scores"]["total"],
                 "订阅量": lambda x: x["subscribers"],
                 "近10条均播": lambda x: x["avg_views_30d"],
+                "长视频均播": lambda x: x.get("avg_views_long", 0),
+                "短视频均播": lambda x: x.get("avg_views_short", 0),
                 "最近更新": lambda x: x["last_upload"],
             }
             filtered.sort(key=sort_keys[sort_by], reverse=True)
@@ -2964,7 +2978,11 @@ with tab_search:
                             "AI相关度": ch.get("ai_relevance", "") if ch.get("ai_analyzed") else "",
                             "AI标签": " / ".join(ch.get("ai_tags", [])),
                             "订阅量": ch["subscribers"],
-                            "近10条均播": ch["avg_views_30d"], "评分": ch["scores"]["total"],
+                            "近10条均播": ch["avg_views_30d"],
+                            "长视频均播": ch.get("avg_views_long", 0),
+                            "短视频均播": ch.get("avg_views_short", 0),
+                            "近10条短视频数": ch.get("shorts_count", 0),
+                            "评分": ch["scores"]["total"],
                             "联系邮箱": ", ".join(ch.get("emails", [])) or "未公开",
                             "有商业合作": "是" if ch.get("commercial_history", {}).get("has_commercial") else "否",
                             "最近更新": ch["last_upload"],
@@ -4639,49 +4657,18 @@ with tab_settings:
             value=int(config.get("window_days", 90)), step=30,
             help="窗口越大挖到的人越多，不额外花配额。90天=只看最近三个月更新的",
         )
-        # 搜索词扩展（扩量主力：一个母词自动变成一串同族词去搜）
+        # 召回方式（只用你输入的搜索词；要更多结果就调页数）
         st.markdown("")
-        st.markdown("#### 🔤 搜索词扩展（扩量主力）")
-        st.caption("真做球鞋的博主，标题写的往往是 스니커즈／러닝화／나이키，不一定写「운동화」。"
-                   "只搜你输入的那一个词，就只捞到恰好用这个词的一小撮人。"
-                   "这里让程序自动替你多搜几个同族说法——它们捞回来的人几乎不重叠，候选池能翻好几倍。")
-        new_variant_count = st.slider(
-            "每个母词自动挂几个同族词", 0, 8, int(config.get("variant_count", 5)),
-            help="0＝只用你输入的那个词（＝改动前的行为，这是退路）；5＝母词＋5 个同族词＝6 个搜索词。"
-                 "同族词一律只走频道搜索，每个 100 配额，所以挂 5 个＝多花 500",
-        )
-        new_extra_variants = st.text_input(
-            "额外变体（可选，词表里没有的词用它补）",
-            value=str(config.get("extra_variants", "")),
-            placeholder="词=变体1|变体2;词2=变体3    例：패딩=점퍼|아우터|패딩조끼",
-            help="格式：词=变体1|变体2，多组之间用分号隔开。手填的排在最前面，优先被搜",
-        )
-        _last_kw = str(st.session_state.get("last_kw") or "")
-        if _last_kw:
-            _terms = expand_keyword(_last_kw, {
-                **config, "variant_count": new_variant_count,
-                "extra_variants": new_extra_variants,
-            })
-            st.info(f"上次搜的「{_last_kw}」，按当前设置实际会搜 {len(_terms)} 个词："
-                    f"{' ／ '.join(_terms)}")
-        else:
-            st.caption(f"词表里已配好的母词：{'、'.join(list(SEARCH_VARIANTS))}。"
-                       f"词表外的**单个词**自动挂通用后缀（패딩 → 패딩 리뷰／추천／언박싱）；"
-                       f"**多词短语**只把其中命中的那个词换掉"
-                       f"（직장인 가방 추천 여자 → 직장인 미니백 추천 여자），不会拼出怪查询。")
-
-        # 召回方式（决定搜到的是不是对口的频道）
-        st.markdown("")
-        st.markdown("#### 🎯 召回方式（只管母词怎么搜；同族词一律走频道搜索）")
+        st.markdown("#### 🎯 召回方式（只搜你输入的那个词，不自动扩展同族词）")
         _RM_LABELS = [
             "只搜频道（默认，最省最对口；频道名是人名的博主会漏）",
-            "频道搜索 ＋ 视频搜索（把人名号也捞回来，母词多花 200）",
-            "只搜视频（改动前的老口径，母词 400 配额）",
+            "频道搜索 ＋ 视频搜索（把人名号也捞回来，多花 200）",
+            "只搜视频（改动前的老口径，400 配额）",
         ]
         _RM_VALUES = {"channel": _RM_LABELS[0], "both": _RM_LABELS[1], "video": _RM_LABELS[2]}
         _rm_now = _RM_VALUES.get(str(config.get("recall_mode", "channel")), _RM_LABELS[0])
         rm_label = st.selectbox(
-            "母词怎么搜", _RM_LABELS, index=_RM_LABELS.index(_rm_now),
+            "怎么搜", _RM_LABELS, index=_RM_LABELS.index(_rm_now),
             help="搜视频＝问「最近谁发过一条提到这个词的视频」，于是银发健康号只要顺带提一句运动鞋就会混进来；"
                  "搜频道＝问「哪些频道本身就是干这个的」，YouTube 按频道名＋简介＋自填标签排序，跑题号进不来，"
                  "而且 100 配额直接换 50 个频道（搜视频 100 配额换 50 条视频、去重后只剩 20-30 个频道）。"
@@ -4693,7 +4680,7 @@ with tab_settings:
             "频道搜索抓几个（一页最多 50）", min_value=10, max_value=100,
             value=int(config.get("channel_results", 50)), step=10,
             help="每个搜索词都按这个数抓。50 个＝1 页＝100 配额；100 个＝2 页＝200 配额。"
-                 "注意：挂了 N 个同族词就要乘 N＋1 倍",
+                 "现在只搜你输入的那个词，想多捞人就把这个数调大",
         )
 
         # 精度闸门（0 配额）
@@ -4719,14 +4706,9 @@ with tab_settings:
             "dual_order": new_dual_order,
             "recall_mode": new_recall_mode,
             "channel_results": new_channel_results,
-            "variant_count": new_variant_count,
-            "extra_variants": new_extra_variants,
         }
         _cost_hint = estimate_search_cost(_probe_cfg)
-        _var_each = max(1, -(-int(new_channel_results) // 50)) * 100
-        _root_cost = _cost_hint - new_variant_count * _var_each
-        st.caption(f"💸 每个母词搜索约 **{_cost_hint} 配额** ＝ 母词 {_root_cost}"
-                   f" ＋ {new_variant_count} 个同族词 × {_var_each}"
+        st.caption(f"💸 每个搜索词约 **{_cost_hint} 配额**（只搜你输入的那个词）"
                    f"｜不含验证（每频道约 2-3）· 每天免费 10,000")
 
         # 评分权重（第二期：四维加权，种草关键词退役）
@@ -4796,11 +4778,9 @@ with tab_settings:
                 "shorts_mode": new_shorts_mode,
                 "dual_order": new_dual_order,
                 "window_days": new_window,
-                # 召回方式 + 搜索词扩展 + 精度闸门
+                # 召回方式 + 精度闸门
                 "recall_mode": new_recall_mode,
                 "channel_results": new_channel_results,
-                "variant_count": new_variant_count,
-                "extra_variants": new_extra_variants,
                 "vertical_gate": new_vertical_gate,
                 "shop_gate": new_shop_gate,
                 "weights": {
