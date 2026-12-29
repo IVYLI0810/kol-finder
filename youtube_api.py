@@ -77,16 +77,15 @@ DEFAULT_CONFIG = {
     # 双排序：同词按"时间+相关性"各搜一遍，挖到更多不同类型的频道（每词+100配额）
     "dual_order": True,
     # ---------- 召回方式 ----------
-    # 只用你输入的那个词去搜（同族变体扩展已去掉，要更多结果就调下面的页数）。
-    # 这个开关只管搜索口径：
-    # "channel" 只搜频道 —— 默认。100 units 直接换 50 个「本身就是干这个的」频道，
-    #           跑题号进不来。代价：频道名是人名、简介里没写垂类的博主（이슬 这类）会漏
-    # "both"    频道搜索(1页 100u) + 视频搜索 —— 想把上面那类博主也捞回来时用，
-    #           建议同时把 shorts_mode 和 dual_order 关掉：400 → 200 units，反而更省
-    # "video"   只搜视频 —— 改动前的老口径，纯靠两道闸门提准
-    "recall_mode": "channel",
-    # 频道搜索抓几个（一页最多 50 个 = 100 units；设 100 就是两页 200 units）
-    # 这是唯一的扩量旋钮：只用你输入的搜索词，不再自动挂同族变体
+    # 只用你输入的那个词去搜（同族变体扩展已去掉，要更多结果就调页数）。
+    # "video"   只搜视频 —— 默认，＝变体版之前的老口径：按「视频标题带词」捞人，
+    #           昵称是人名的真达人也能挖到，跑题号靠两道闸门筛（0 配额）
+    # "channel" 只搜频道 —— 最省，但 YouTube 会把「昵称带这个词」的频道排最前，
+    #           真人达人（昵称是人名）整批漏掉，显得挖出来的全是带词的杂号
+    # "both"    频道搜索(1页 100u) + 视频搜索 —— 两张网都撒，配额花两份
+    "recall_mode": "video",
+    # 频道搜索抓几个（一页最多 50 个 = 100 units）——只在 channel/both 时用到；
+    # 视频搜索的页数旋钮是 results_per_keyword（每页50条/100配额）
     "channel_results": 50,
     # ---------- 精度闸门（0 配额） ----------
     # 店铺/直播带货号闸门：打在「已经付费拿回来的免费文本」上（频道名 + 搜索结果视频标题），
@@ -1131,7 +1130,7 @@ def estimate_search_cost(config: dict = None, keyword: str = None) -> int:
     """
     if config is None:
         config = DEFAULT_CONFIG
-    mode = str(config.get("recall_mode", "channel")).lower()
+    mode = str(config.get("recall_mode", "video")).lower()
     chan_pages = max(1, -(-int(config.get("channel_results", 50)) // 50))  # 向上取整
     cost = 0
     if mode in ("both", "video"):
@@ -1438,7 +1437,7 @@ def search_and_verify(keyword: str, api_key: str, quota: QuotaTracker,
     dual_order = bool(config.get("dual_order", True))
     shop_gate = bool(config.get("shop_gate", True))
     vertical_gate = bool(config.get("vertical_gate", True))
-    recall_mode = str(config.get("recall_mode", "channel")).lower()
+    recall_mode = str(config.get("recall_mode", "video")).lower()
     channel_results = int(config.get("channel_results", 50))
     do_channel = recall_mode in ("both", "channel")
     do_video = recall_mode in ("both", "video")
@@ -1464,7 +1463,7 @@ def search_and_verify(keyword: str, api_key: str, quota: QuotaTracker,
     per_term_stat: list[str] = []
 
     for term in terms:
-        need = chan_pages * 100 + root_video_cost
+        need = (chan_pages * 100 if do_channel else 0) + root_video_cost
         if not quota.can_afford(need):
             quota.last_error = quota.last_error or "配额不足，本次搜索没有执行"
             break
