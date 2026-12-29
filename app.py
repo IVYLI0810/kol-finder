@@ -4633,14 +4633,16 @@ with tab_settings:
         # 挖掘强度（第二期：决定一次能挖多少人）
         st.markdown("")
         st.markdown("#### ⚡ 挖掘强度（决定一次能挖多少人）")
-        _RPK_LABELS = ["50 条（省配额）", "100 条（推荐，数量×2）", "150 条（最大量）"]
-        _RPK_VALUES = {"50 条（省配额）": 50, "100 条（推荐，数量×2）": 100, "150 条（最大量）": 150}
+        _RPK_LABELS = ["50 条（1页）", "100 条（2页，推荐）", "200 条（4页）", "300 条（6页）", "500 条（10页，吃配额）"]
+        _RPK_VALUES = {"50 条（1页）": 50, "100 条（2页，推荐）": 100, "200 条（4页）": 200,
+                       "300 条（6页）": 300, "500 条（10页，吃配额）": 500}
         _rpk_now = int(config.get("results_per_keyword", 100))
         _rpk_idx = list(_RPK_VALUES.values()).index(_rpk_now) if _rpk_now in _RPK_VALUES.values() else 1
         rpk_label = st.selectbox(
             "每个关键词抓多少候选视频",
             _RPK_LABELS, index=_rpk_idx,
-            help="YouTube 每页固定 50 条：选 100 条就是翻 2 页，数量翻倍，配额消耗也翻倍",
+            help="YouTube 每页固定 50 条、每页 100 配额：选 100 条就是翻 2 页，数量翻倍，配额也翻倍。"
+                 "页数是唯一扩量旋钮——翻得越深，YouTube 排序越靠后，质量会递减，建议 2-4 页",
         )
         new_results_per_keyword = _RPK_VALUES[rpk_label]
 
@@ -4661,26 +4663,26 @@ with tab_settings:
         st.markdown("")
         st.markdown("#### 🎯 召回方式（只搜你输入的那个词，不自动扩展同族词）")
         _RM_LABELS = [
-            "只搜频道（默认，最省最对口；频道名是人名的博主会漏）",
-            "频道搜索 ＋ 视频搜索（把人名号也捞回来，多花 200）",
-            "只搜视频（改动前的老口径，400 配额）",
+            "只搜视频（老口径：视频标题带词就算，昵称是人名的达人也能挖到）",
+            "只搜频道（看频道名/简介，最省；但昵称带词的排最前，人名号会漏）",
+            "频道搜索 ＋ 视频搜索（两种都撒，配额花两份）",
         ]
-        _RM_VALUES = {"channel": _RM_LABELS[0], "both": _RM_LABELS[1], "video": _RM_LABELS[2]}
-        _rm_now = _RM_VALUES.get(str(config.get("recall_mode", "channel")), _RM_LABELS[0])
+        _RM_VALUES = {"video": _RM_LABELS[0], "channel": _RM_LABELS[1], "both": _RM_LABELS[2]}
+        _rm_now = _RM_VALUES.get(str(config.get("recall_mode", "video")), _RM_LABELS[0])
         rm_label = st.selectbox(
             "怎么搜", _RM_LABELS, index=_RM_LABELS.index(_rm_now),
-            help="搜视频＝问「最近谁发过一条提到这个词的视频」，于是银发健康号只要顺带提一句运动鞋就会混进来；"
-                 "搜频道＝问「哪些频道本身就是干这个的」，YouTube 按频道名＋简介＋自填标签排序，跑题号进不来，"
-                 "而且 100 配额直接换 50 个频道（搜视频 100 配额换 50 条视频、去重后只剩 20-30 个频道）。"
-                 "唯一代价：频道名是人名、简介里没写垂类的博主（이슬 这类）搜不到——"
-                 "想把这批人也捞回来就选第二项，并把上面的 Shorts 专项和双排序关掉",
+            help="搜视频＝问 YouTube「最近谁发过标题带这个词的视频」，昵称是人名也能进来；"
+                 "顺带提一句的跑题号会混进来，靠下面两道闸门筛。"
+                 "搜频道＝问「哪些频道名/简介本身带这个词」，最省，但频道搜索会把"
+                 "「昵称含关键词」的排最前——真人达人多用人名做昵称，会整批漏掉，"
+                 "挖出来就显得「只有昵称带词的」",
         )
         new_recall_mode = next(k for k, v in _RM_VALUES.items() if v == rm_label)
         new_channel_results = st.number_input(
-            "频道搜索抓几个（一页最多 50）", min_value=10, max_value=100,
+            "频道搜索抓几个（一页最多 50）", min_value=10, max_value=500,
             value=int(config.get("channel_results", 50)), step=10,
-            help="每个搜索词都按这个数抓。50 个＝1 页＝100 配额；100 个＝2 页＝200 配额。"
-                 "现在只搜你输入的那个词，想多捞人就把这个数调大",
+            help="只有选「只搜频道／频道＋视频」时才用到。50 个＝1 页＝100 配额，100＝2 页＝200，以此类推。"
+                 "注意：频道搜索会把「昵称带这个词」的排最前，翻太深全是这类",
         )
 
         # 精度闸门（0 配额）
