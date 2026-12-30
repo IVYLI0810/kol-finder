@@ -1732,44 +1732,42 @@ def generate_email_draft(ch: dict, user_name: str, kkt_id: str) -> tuple[str, st
 
 기존의 일방적인 협업과 달리, 억지스러운 광고 느낌 없이 {name}님만의 톤앤매너 그대로 직접 검증한 아이템을 소개하실 수 있는 구조입니다. 특정 제품을 지정해 드리는 방식이 아니라, 직접 큐레이션하실 수 있도록 제작지원비와 수익 구조를 함께 지원합니다.
 
-■ {name}님께 돌아가는 것
+【 ■ {name}님께 돌아가는 것 】
 
-▪ 수익 배분(R/S) 5~13% + 72시간 쿠키 정산
+1) 수익 배분(R/S) 5~13% + 72시간 쿠키 정산
  링크·태그를 클릭한 팔로워가 72시간(3일) 이내에 구매하면 쿠키 트래킹으로 수수료가 자동 정산됩니다. 뷰티·패션·홈 카테고리는 평균 10% 이상. YouTube에서 크리에이터님께 직접 정산되므로, 한 번 올린 영상이 장기적인 파이프라인 수익이 됩니다.
 
-▪ 콘텐츠 제작지원비 (상품 구매비 포함 / VAT 별도)
+2) 콘텐츠 제작지원비 (상품 구매비 포함 / VAT 별도)
  지원비 내에서 원하시는 상품을 자유롭게 큐레이션해 구매하시고, 남는 금액은 순수 제작비로 활용하실 수 있습니다. 세부 조건은 채널 특성에 맞춰 편하게 조율 가능합니다.
 
-▪ 품목 선정부터 CS까지 저희가 전담
+3) 품목 선정부터 CS까지 저희가 전담
  인기 상품 리스트와 트렌드 데이터를 정기 공유드리고, 상품 품질·재고 확인, 발생하는 CS와 배송 응대는 알리익스프레스가 처리합니다. 고객센터 운영 부담 없이 콘텐츠 제작에만 집중하실 수 있습니다.
 
-▪ 팔로워 전용 할인코드 및 보조금
+4) 팔로워 전용 할인코드 및 보조금
  구독자분들께 실질적인 구매 혜택을 드릴 수 있습니다.
 
-▪ 기존 방식 그대로
+5) 기존 방식 그대로
  평소 활용하시던 방식으로 판매를 연결하시면 됩니다.
  (YouTube: 쇼핑 태그 + 고정댓글 / Instagram: 프로필 링크·스토리트태그·댓글 DM)
 
-■ 큐레이션 범위
+【 ■ 큐레이션 범위 】
 
-▪ 태그 등록 가능 상품 약 3,000만 개 중 직접 선택
-▪ 영상 1편당 태그 3개 권장 (여러 상품 동시 노출 가능)
-▪ 상품 리스트 요청 시 영업일 1~2일 내 엄선한 추천 리스트 전달
+1) 태그 등록 가능 상품 약 3,000만 개 중 직접 선택
+2) 영상 1편당 태그 3개 권장 (여러 상품 동시 노출 가능)
+3) 상품 리스트 요청 시 영업일 1~2일 내 엄선한 추천 리스트 전달
 
-■ 먼저 협업하신 분들
+【 ■ 먼저 협업하신 분들 】
 (평소 올리시던 콘텐츠에 태그·링크·코드만 더해 부가 수익을 만드셨습니다)
 
-• {case1}
-• {case2}
-• {case3}
+1) {case1}
+2) {case2}
+3) {case3}
 
-■ 회신은 편하게
+【 ■ 회신은 편하게 】
 
 협업 의향이 아직 명확하지 않으셔도 괜찮습니다.
 평소 알리익스프레스에서 눈여겨보셨던 상품이나, 팔로워분께 소개하고 싶으셨던 아이템만 알려주셔도 됩니다.
 그럼 내부 소비자 데이터로 엄선한 추천 베스트셀러 리스트를 바로 만들어 보내드리겠습니다.
-
-관심이 없으시더라도 부담 없이 "안 합니다" 한 줄만 회신 주시면 이후 연락드리지 않겠습니다.
 
 카카오톡 ID : {kkt}
 (메일보다 카카오가 더 빨리 답드릴 수 있습니다)
@@ -1778,6 +1776,136 @@ def generate_email_draft(ch: dict, user_name: str, kkt_id: str) -> tuple[str, st
 알리익스프레스 마케팅팀 {sender} 드림"""
 
     return subject, body
+
+
+# ---------- 富文本（带格式）版邮件 ----------
+_BD_HEADING_RE = re.compile(r"^【\s*(.*?)\s*】$")
+_BD_ITEM_RE = re.compile(r"^(\d\))\s*(.*)$")
+_BD_URL_RE = re.compile(r"(https?://[^\s<>\"]+)")
+
+_BD_P = 'style="margin:0 0 12px;font-size:15px;line-height:1.65;color:#1d1d1f"'
+_BD_H = ('style="margin:24px 0 12px;font-size:18px;font-weight:700;color:#0b1d33;'
+         'background:#eef4fb;padding:9px 14px;border-left:4px solid #0071e3;border-radius:6px"')
+
+
+def _bd_linkify(escaped: str) -> str:
+    """把已转义文本里的裸链接变成可点超链接（邮箱粘完直接能点）。"""
+    return _BD_URL_RE.sub(lambda m: f'<a href="{m.group(1)}" style="color:#0066cc;text-decoration:none">'
+                                    f'{m.group(1)}</a>', escaped)
+
+
+def bd_email_to_html(text: str) -> str:
+    """BD 邮件纯文本 → 带格式 HTML：四个【 ■ … 】变真加粗高亮大标题，1) 2) 3) 条目加粗小标题。
+    只改排版，一个字都不动；纯文本版仍是复制按钮那份。"""
+    out, para = [], []
+    seq = 0   # 当前小节内的条目序号，遇到新标题归零
+
+    def flush():
+        if para:
+            body = "<br>".join(_bd_linkify(html_lib.escape(l.strip())) for l in para)
+            out.append(f"<p {_BD_P}>{body}</p>")
+            para.clear()
+
+    def item(num: str, title: str):
+        # 带链接的条目：只加粗文字部分，链接保持正常字重
+        linked = _bd_linkify(html_lib.escape(title))
+        cut = linked.find("<a ")
+        if cut > 0:
+            frag = (f"<strong style=\"color:#0b1d33\">{num} "
+                    f"{linked[:cut].rstrip(' :：')}</strong> : {linked[cut:]}")
+        else:
+            frag = f"<strong style=\"color:#0b1d33\">{num} {linked}</strong>"
+        out.append(f'<p style="margin:14px 0 4px;font-size:15px;line-height:1.65">{frag}</p>')
+
+    for raw in (text or "").splitlines():
+        line = raw.rstrip()
+        if not line.strip():
+            flush()
+            continue
+        stripped = line.strip()
+        head = _BD_HEADING_RE.match(stripped) or (
+            re.match(r"^■\s*(.+)$", stripped) if stripped.startswith("■") else None)
+        if head:
+            flush()
+            seq = 0
+            title = head.group(1).replace("■", "").strip()
+            out.append(f'<p {_BD_H}>■ {_bd_linkify(html_lib.escape(title))}</p>')
+            continue
+        item_m = _BD_ITEM_RE.match(stripped)
+        if item_m:
+            flush()
+            seq += 1
+            item(item_m.group(1), item_m.group(2).strip())
+            continue
+        # AI 定制版偶尔还会用 ▪／• 开头，这里按顺序补成编号，不至于排版塌掉
+        legacy = re.match(r"^[▪•·]\s*(.*)$", stripped)
+        if legacy:
+            flush()
+            seq += 1
+            item(f"{seq})", legacy.group(1).strip())
+            continue
+        para.append(line if para else line.lstrip())
+    flush()
+    return ('<div style="font-family:-apple-system,BlinkMacSystemFont,'
+            "'Apple SD Gothic Neo','Malgun Gothic',sans-serif;max-width:720px\">"
+            + "".join(out) + "</div>")
+
+
+def _rich_copy_button(html_body: str, plain_body: str, height: int = 44):
+    """一个按钮把「带格式的邮件正文」放进剪贴板（text/html + text/plain 双份）。
+    粘进企业邮箱/Gmail 就是真加粗高亮标题；不支持富文本的地方自动退化成纯文本。"""
+    payload = json.dumps({"h": html_body, "t": plain_body},
+                         ensure_ascii=False).replace("<", "\\u003c")
+    components.html(f"""
+<style>
+  .rb{{font:13px -apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang SC',sans-serif;
+      padding:6px 14px;border-radius:980px;border:1px solid #0071e3;background:#0071e3;
+      color:#fff;font-weight:500;cursor:pointer;letter-spacing:-0.01em}}
+  .rb:hover{{background:#0077ed}}
+  #rt{{font:12px -apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang SC',sans-serif;
+      color:#248a3d;vertical-align:middle;margin-left:8px}}
+</style>
+<button class="rb" onclick="rc()">📋 复制富文本版正文（标题加粗高亮）</button><span id="rt"></span>
+<script>
+const SRC = {payload};
+function rtip(msg, ok) {{
+  const t = document.getElementById('rt');
+  t.style.color = ok ? '#248a3d' : '#c1271d';
+  t.innerText = (ok ? '✅ ' : '⚠️ ') + msg;
+}}
+function fallbackExec() {{
+  // 老浏览器/非安全上下文：选中一段 contenteditable 再 execCommand，同样带格式
+  const box = document.createElement('div');
+  box.contentEditable = 'true';
+  box.innerHTML = SRC.h;
+  box.style.cssText = 'position:fixed;left:-9999px;top:0';
+  document.body.appendChild(box);
+  const range = document.createRange();
+  range.selectNodeContents(box);
+  const sel = window.getSelection();
+  sel.removeAllRanges(); sel.addRange(range);
+  let ok = false;
+  try {{ ok = document.execCommand('copy'); }} catch (e) {{}}
+  sel.removeAllRanges(); document.body.removeChild(box);
+  return ok;
+}}
+async function rc() {{
+  try {{
+    if (navigator.clipboard && window.ClipboardItem) {{
+      await navigator.clipboard.write([new ClipboardItem({{
+        'text/html': new Blob([SRC.h], {{type: 'text/html'}}),
+        'text/plain': new Blob([SRC.t], {{type: 'text/plain'}})
+      }})]);
+      rtip('富文本已复制，去邮箱 ⌘V', true); return;
+    }}
+  }} catch (e) {{}}
+  if (fallbackExec()) {{ rtip('富文本已复制（备用方式），去邮箱 ⌘V', true); return; }}
+  try {{
+    await navigator.clipboard.writeText(SRC.t);
+    rtip('这个浏览器只能复制纯文本版', false); return;
+  }} catch (e) {{ rtip('浏览器拦了剪贴板，用下方手动复制块', false); }}
+}}
+</script>""", height=height)
 
 
 # ---------- 手动补录邮箱 / 一键跳转企业邮箱 ----------
@@ -1985,6 +2113,9 @@ def bd_email_dialog(rec, in_lib: bool = False, naver: bool = False):
     body_now = st.session_state[bk]
     st.divider()
     st.markdown("##### 📤 发出去（点一下就直接复制好，去邮箱 ⌘V）")
+    _rich_copy_button(bd_email_to_html(body_now), body_now)
+    st.caption("富文本版＝四个小标题带底色加粗放大、条目编号加粗、链接可点；粘进企业邮箱直接用。"
+               "想全篇素净就用下面的纯文本版。")
     _one_click_copy([
         ("📋 一键复制整封（收件人+主题+正文）",
          f"收件人：{to_all}\n主题：{subj_now}\n\n{body_now}"),
