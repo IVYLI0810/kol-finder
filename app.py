@@ -1692,6 +1692,11 @@ def _pick_cases(hay: str) -> tuple:
     return tuple(f"{n} ({cat}) : {url}" for n, cat, url, _ in ranked[:3])
 
 
+# BD 邮件开头脑句里的活动月份：固定 2（2月「알리 쇼핑 큐레이션 스타」이벤트）。
+# 想让代码自动取"下个月"就改成 None。
+CAMPAIGN_MONTH = 2
+
+
 def generate_email_draft(ch: dict, user_name: str, kkt_id: str) -> tuple[str, str]:
     """
     根据网红信息生成个性化韩语 BD 邮件草稿（线上系统版 v1.0，2026-12-29 定稿）。
@@ -1714,7 +1719,7 @@ def generate_email_draft(ch: dict, user_name: str, kkt_id: str) -> tuple[str, st
     observe = (f"최근 올리신 「{_rt[0]}」 영상" if _rt
                else "직접 써보신 관점에서 꼼꼼히 정리해 주시는 콘텐츠")
     match_arg = _pick_match_arg(name, hay)
-    next_month = datetime.now().month % 12 + 1
+    next_month = CAMPAIGN_MONTH or (datetime.now().month % 12 + 1)
     case1, case2, case3 = _pick_cases(hay)
 
     subject = f"[알리익스프레스 협업 제안] {name}님, 알리 쇼핑 큐레이션 파트너십 제안드립니다"
@@ -1728,7 +1733,7 @@ def generate_email_draft(ch: dict, user_name: str, kkt_id: str) -> tuple[str, st
 
 {match_arg}
 
-다가오는 {next_month}월 "알리 쇼핑 큐레이션 스타" 행사를 시작으로, 연간 주요 프로모션을 함께 이끌어갈 핵심 파트너 크리에이터로 모시고 싶어 연락드립니다.
+다가오는 {next_month}월 "알리 쇼핑 큐레이션 스타" 이벤트를 시작으로, 연간 주요 프로모션을 함께 이끌어갈 핵심 파트너 크리에이터로 모시고 싶어 연락드립니다.
 
 기존의 일방적인 협업과 달리, 억지스러운 광고 느낌 없이 {name}님만의 톤앤매너 그대로 직접 검증한 아이템을 소개하실 수 있는 구조입니다. 특정 제품을 지정해 드리는 방식이 아니라, 직접 큐레이션하실 수 있도록 제작지원비와 수익 구조를 함께 지원합니다.
 
@@ -1779,43 +1784,72 @@ def generate_email_draft(ch: dict, user_name: str, kkt_id: str) -> tuple[str, st
 
 
 # ---------- 富文本（带格式）版邮件 ----------
+# 品牌色取自 Alibaba｜AliExpress 联合 logo（橙 #E8602A / 红 #D9454F / 星金 #F2C14E）
 _BD_HEADING_RE = re.compile(r"^【\s*(.*?)\s*】$")
 _BD_ITEM_RE = re.compile(r"^(\d\))\s*(.*)$")
 _BD_URL_RE = re.compile(r"(https?://[^\s<>\"]+)")
+_BD_KAKAO_RE = re.compile(r"^카카오톡\s*ID\s*[:：]\s*(.+)$")
+_BD_SIGN_RE = re.compile(r"^알리익스프레스 마케팅팀 .* 드림\.?$")
 
-_BD_P = 'style="margin:0 0 12px;font-size:15px;line-height:1.65;color:#1d1d1f"'
-_BD_H = ('style="margin:24px 0 12px;font-size:18px;font-weight:700;color:#0b1d33;'
-         'background:#eef4fb;padding:9px 14px;border-left:4px solid #0071e3;border-radius:6px"')
+_BD_RED, _BD_ORANGE, _BD_GOLD = "#D9454F", "#E8602A", "#F2C14E"
+_BD_INK, _BD_DEEP, _BD_GRAY = "#1d1d1f", "#16202e", "#86868b"
+
+_BD_P = f'style="margin:0 0 13px;font-size:15px;line-height:1.72;color:{_BD_INK}"'
+_BD_H = (f'style="margin:28px 0 13px;font-size:17px;font-weight:800;letter-spacing:-.01em;'
+         f'color:{_BD_DEEP};background:#fdf4f2;padding:10px 15px;'
+         f'border-left:4px solid {_BD_RED};border-radius:8px"')
+_BD_HEAD = (f'<p style="margin:0;font-size:23px;font-weight:800;letter-spacing:-.03em">'
+            f'<span style="color:{_BD_GOLD}">★</span>'
+            f'<span style="color:{_BD_RED}">AliExpress</span></p>'
+            f'<p style="margin:0 0 22px;padding-bottom:14px;border-bottom:2px solid {_BD_ORANGE};'
+            f'font-size:12.5px;letter-spacing:.04em;color:{_BD_GRAY}">'
+            f'알리익스프레스 한국 마케팅팀 · KOL Partnership</p>')
 
 
 def _bd_linkify(escaped: str) -> str:
     """把已转义文本里的裸链接变成可点超链接（邮箱粘完直接能点）。"""
-    return _BD_URL_RE.sub(lambda m: f'<a href="{m.group(1)}" style="color:#0066cc;text-decoration:none">'
-                                    f'{m.group(1)}</a>', escaped)
+    # 长链接在小屏（320px）会撑破版面，这里允许它在任意位置断行
+    return _BD_URL_RE.sub(lambda m: f'<a href="{m.group(1)}" style="color:{_BD_RED};'
+                                    f'text-decoration:none;font-weight:600;'
+                                    f'word-break:break-all;overflow-wrap:anywhere">{m.group(1)}</a>', escaped)
 
 
 def bd_email_to_html(text: str) -> str:
-    """BD 邮件纯文本 → 带格式 HTML：四个【 ■ … 】变真加粗高亮大标题，1) 2) 3) 条目加粗小标题。
-    只改排版，一个字都不动；纯文本版仍是复制按钮那份。"""
+    """BD 邮件纯文本 → 品牌化 HTML：顶部 AliExpress 字标＋橙色分隔线，
+    四个【 ■ … 】变底色加粗大标题，1) 2) 3) 条目加粗、编号品牌红，카카오톡 做成胶囊，落款加线。
+    只改排版，文字一个字不动；纯文本版仍是另一个复制按钮。"""
     out, para = [], []
     seq = 0   # 当前小节内的条目序号，遇到新标题归零
 
     def flush():
         if para:
             body = "<br>".join(_bd_linkify(html_lib.escape(l.strip())) for l in para)
-            out.append(f"<p {_BD_P}>{body}</p>")
+            first = para[0].strip()
+            if first.startswith("안녕하세요,"):
+                out.append(f'<p style="margin:0 0 14px;font-size:16.5px;font-weight:700;'
+                           f'line-height:1.7;color:{_BD_DEEP}">{body}</p>')
+            elif first == "감사합니다.":
+                out.append(f'<p style="margin:26px 0 2px;font-size:15px;font-weight:700;'
+                           f'color:{_BD_DEEP}">{body}</p>')
+            elif _BD_SIGN_RE.match(first):
+                red = html_lib.escape("알리익스프레스")
+                rest = html_lib.escape(first[len("알리익스프레스"):])
+                out.append(f'<p style="margin:0 0 6px;padding-top:2px;font-size:15px;'
+                           f'font-weight:800;color:{_BD_DEEP}">'
+                           f'<span style="color:{_BD_RED}">{red}</span>{rest}</p>')
+            else:
+                out.append(f"<p {_BD_P}>{body}</p>")
             para.clear()
 
     def item(num: str, title: str):
         # 带链接的条目：只加粗文字部分，链接保持正常字重
         linked = _bd_linkify(html_lib.escape(title))
         cut = linked.find("<a ")
-        if cut > 0:
-            frag = (f"<strong style=\"color:#0b1d33\">{num} "
-                    f"{linked[:cut].rstrip(' :：')}</strong> : {linked[cut:]}")
-        else:
-            frag = f"<strong style=\"color:#0b1d33\">{num} {linked}</strong>"
-        out.append(f'<p style="margin:14px 0 4px;font-size:15px;line-height:1.65">{frag}</p>')
+        body = (f'{linked[:cut].rstrip(" :：")}' if cut > 0 else linked)
+        tail = f' : {linked[cut:]}' if cut > 0 else ""
+        out.append(f'<p style="margin:15px 0 5px;font-size:15px;line-height:1.7">'
+                   f'<strong style="color:{_BD_RED}">{num}</strong> '
+                   f'<strong style="color:{_BD_DEEP}">{body}</strong>{tail}</p>')
 
     for raw in (text or "").splitlines():
         line = raw.rstrip()
@@ -1829,7 +1863,16 @@ def bd_email_to_html(text: str) -> str:
             flush()
             seq = 0
             title = head.group(1).replace("■", "").strip()
-            out.append(f'<p {_BD_H}>■ {_bd_linkify(html_lib.escape(title))}</p>')
+            out.append(f'<p {_BD_H}><span style="color:{_BD_ORANGE}">■</span> '
+                       f'{_bd_linkify(html_lib.escape(title))}</p>')
+            continue
+        kakao = _BD_KAKAO_RE.match(stripped)
+        if kakao:
+            flush()
+            out.append(f'<p style="margin:18px 0 6px"><span style="display:inline-block;'
+                       f'background:#fff3d6;border:1px solid {_BD_GOLD};border-radius:980px;'
+                       f'padding:8px 16px;font-size:14.5px;font-weight:700;color:{_BD_DEEP}">'
+                       f'카카오톡 ID&nbsp;&nbsp;{html_lib.escape(kakao.group(1).strip())}</span></p>')
             continue
         item_m = _BD_ITEM_RE.match(stripped)
         if item_m:
@@ -1846,9 +1889,9 @@ def bd_email_to_html(text: str) -> str:
             continue
         para.append(line if para else line.lstrip())
     flush()
-    return ('<div style="font-family:-apple-system,BlinkMacSystemFont,'
-            "'Apple SD Gothic Neo','Malgun Gothic',sans-serif;max-width:720px\">"
-            + "".join(out) + "</div>")
+    return ('<div style="word-break:keep-all;font-family:-apple-system,BlinkMacSystemFont,'
+            "'Apple SD Gothic Neo','Malgun Gothic',sans-serif;max-width:700px;color:"
+            + _BD_INK + '">' + _BD_HEAD + "".join(out) + "</div>")
 
 
 def _rich_copy_button(html_body: str, plain_body: str, height: int = 44):
