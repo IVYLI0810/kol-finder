@@ -2670,6 +2670,14 @@ if st.session_state.user_name:
                     _merged["weights"] = {**DEFAULT_CONFIG["weights"], **_personal["weights"]}
                 if "dedup_rules" in _personal:
                     _merged["dedup_rules"] = {**DEFAULT_CONFIG["dedup_rules"], **_personal["dedup_rules"]}
+                # 一次性回收：老档案里存着"同族变体"时代的字段，说明这份设置是有变体那版写的，
+                # 里面的召回方式/页数要按恢复后的老口径重来（只影响这类档案，保存一次后不再触发）
+                if "variant_count" in _personal or "expand_keyword" in _personal:
+                    _merged["recall_mode"] = DEFAULT_CONFIG["recall_mode"]
+                    _merged["results_per_keyword"] = DEFAULT_CONFIG["results_per_keyword"]
+                    _merged["channel_results"] = DEFAULT_CONFIG["channel_results"]
+                    _merged["window_days"] = DEFAULT_CONFIG["window_days"]
+                    _merged["_mining_reset"] = True
                 # BD邮件身份（署名 + 卡考Talk ID）也从个人档案恢复
                 _merged["sender_name"] = _personal.get("sender_name", "")
                 _merged["kkt_id"] = _personal.get("kkt_id", "")
@@ -4717,11 +4725,14 @@ with tab_settings:
         # 挖掘强度（第二期：决定一次能挖多少人）
         st.markdown("")
         st.markdown("#### ⚡ 挖掘强度（决定一次能挖多少人）")
-        _RPK_LABELS = ["50 条（1页）", "100 条（2页，推荐）", "200 条（4页）", "300 条（6页）", "500 条（10页，吃配额）"]
-        _RPK_VALUES = {"50 条（1页）": 50, "100 条（2页，推荐）": 100, "200 条（4页）": 200,
+        if config.get("_mining_reset"):
+            st.caption("🔄 检测到你的档案还存着「有同族变体」那版的挖掘设置，已按恢复后的老口径重置："
+                       "只搜视频 · 每词 200 条（4页）。想改就调下面两个旋钮，点保存后本提示消失。")
+        _RPK_LABELS = ["50 条（1页）", "100 条（2页）", "200 条（4页，推荐）", "300 条（6页）", "500 条（10页，吃配额）"]
+        _RPK_VALUES = {"50 条（1页）": 50, "100 条（2页）": 100, "200 条（4页，推荐）": 200,
                        "300 条（6页）": 300, "500 条（10页，吃配额）": 500}
-        _rpk_now = int(config.get("results_per_keyword", 100))
-        _rpk_idx = list(_RPK_VALUES.values()).index(_rpk_now) if _rpk_now in _RPK_VALUES.values() else 1
+        _rpk_now = int(config.get("results_per_keyword", 200))
+        _rpk_idx = list(_RPK_VALUES.values()).index(_rpk_now) if _rpk_now in _RPK_VALUES.values() else 2
         rpk_label = st.selectbox(
             "每个关键词抓多少候选视频",
             _RPK_LABELS, index=_rpk_idx,
