@@ -176,8 +176,32 @@ def _classify_error(resp) -> str:
     return f"YouTube 接口异常（HTTP {code}），稍后再试"
 
 
+def _err_detail(resp) -> str:
+    """从错误响应里抠出 'HTTP 429/rateLimitExceeded' 这种短标记，供报错文案区分是谁的锅。"""
+    try:
+        err = (resp.json() or {}).get("error", {}) or {}
+        reason = (err.get("errors") or [{}])[0].get("reason", "")
+    except Exception:
+        reason = ""
+    return f"HTTP {resp.status_code}" + (f"/{reason}" if reason else "")
+
+
+# search 接口按"每秒并发"卡得很死：一次翻 4 页会连着发 4~6 个请求，
+# 不加间隔就会被判 rateLimitExceeded（惩罚窗一般 5-15 分钟）。这里给所有搜索请求上节流。
+SEARCH_MIN_GAP = 1.2
+_LAST_SEARCH_AT = [0.0]
+
+
+def _throttle_search():
+    if _LAST_SEARCH_AT[0]:
+        wait = SEARCH_MIN_GAP - (time.time() - _LAST_SEARCH_AT[0])
+        if wait > 0:
+            time.sleep(wait)
+    _LAST_SEARCH_AT[0] = time.time()
+
+
 def _get(url: str, params: dict, api_key: str, quota: QuotaTracker, cost: int, action: str,
-         max_retries: int = 2) -> dict | None:
+         max_retries: int = 3) -> dict | None:
     """通用 GET 请求：配额检查 + 自动重试 + 错误翻译成人话。
     成功返回数据 dict；失败返回 None，并把原因写入 quota.last_error。
     重试策略：网络超时/限流/5xx 最多重试 max_retries 次（递增等待）；
@@ -187,7 +211,10 @@ def _get(url: str, params: dict, api_key: str, quota: QuotaTracker, cost: int, a
         quota.last_error = "今日配额不足，换个 Key 或明天再试"
         return None
     params["key"] = api_key
+    is_search = url.endswith("/search")
     for attempt in range(max_retries + 1):
+        if is_search:
+            _throttle_search()
         try:
             resp = requests.get(url, params=params, timeout=15)
         except requests.exceptions.RequestException:
@@ -208,9 +235,20 @@ def _get(url: str, params: dict, api_key: str, quota: QuotaTracker, cost: int, a
             return None
         if kind in ("rate_limited", "server"):
             if attempt < max_retries:
-                time.sleep(2.0 * (attempt + 1))
+                time.sleep(min(20.0, 3.0 * (2 ** attempt)))
                 continue
-            quota.last_error = "YouTube 接口限流或临时故障，稍等一两分钟再试"
+            detail = _err_detail(resp)
+            if kind == "rate_limited":
+                quota.last_error = (
+                    f"YouTube 搜索被限流（{detail}）：这个 Key 或它所在的出口 IP 短时间内请求太密，"
+                    "被 Google 打了速率惩罚（一般 5-15 分钟自动解除）。"
+                    "解法：① 别再连续点「开始挖掘」；② 换一个自己的 API Key 能立刻继续；"
+                    "③ 把页数调回 2 页并关掉「双排序搜索」，一次少发几个请求")
+            else:
+                quota.last_error = (
+                    f"YouTube 接口返回临时故障（{detail}），重试 {max_retries + 1} 次没恢复："
+                    "多半是访问 Google 这条网络链路在抖（服务器出口或代理不稳），"
+                    "过十几分钟再试，或换个时段/换本地运行")
             return None
         # Key 无效 / API 未启用 / IP 限制等：重试无意义
         quota.last_error = kind
@@ -281,6 +319,9 @@ def search_videos(keyword: str, api_key: str, quota: QuotaTracker,
         if not page_token:
             break  # 没有下一页了
 
+    # 翻到中途被限流但已经拿到前几页：算部分成功，别把整次挖掘判死
+    if results and quota.last_error and ("限流" in quota.last_error or "临时故障" in quota.last_error):
+        quota.last_error = ""
     return results
 
 
