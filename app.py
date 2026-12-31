@@ -1692,7 +1692,48 @@ def _pick_cases(hay: str) -> tuple:
     return tuple(f"{n} ({cat}) : {url}" for n, cat, url, _ in ranked[:3])
 
 
-# BD 邮件开头脑句里的活动月份：固定 2（2月「알리 쇼핑 큐레이션 스타」이벤트）。
+# 活动名类目词：主题与正文里的「알리 ○○ 큐레이션 스타」按博主垂类自动换词。
+# 顺序＝先命中先用，所以 네일 排在 뷰티 前（美甲号不该被归成美妆）、
+# 테크 排在 액세서리 前（"휴대폰 & 액세서리" 该算数码不算饰品）、
+# 리빙 排在 홈 前、취미 排在 키즈／문구 前（2026-12-31 艾薇定的口径）。
+_BD_CAMPAIGN_WORDS = (
+    ("네일", ("네일", "속눈썹", "nail", "manicure")),
+    ("뷰티", ("뷰티", "메이크업", "화장", "피부", "코스메", "분꾸", "헤어", "가발",
+              "beauty", "화장품", "미용", "美妆", "彩妆")),
+    ("홈카페", ("홈카페", "카페", "주방", "요리", "쿡", "머그", "커피",
+                "coffee", "베이킹")),
+    ("리빙", ("리빙", "일상", "브이로그", "자취", "라이프", "living", "vlog")),
+    ("홈", ("홈", "인테리어", "살림", "수납", "정리", "청소",
+            "가드닝", "정원", "가구", "house", "home", "garden", "家居", "收纳", "宿舍")),
+    ("패션", ("패션", "코디", "데일리룩", "룩북", "옷", "스타일", "아웃핏", "ootd",
+              "의류", "드레스", "가방", "신발", "슈즈", "fashion", "服饰", "穿搭")),
+    ("테크", ("테크", "가전", "전자", "디바이스", "이어폰", "컴퓨터", "휴대폰",
+              "it", "electronics", "appliance", "数码", "家电")),
+    ("펫", ("반려", "강아지", "고양이", "냥이", "멍이", "pet", "宠物")),
+    ("취미", ("취미", "수집", "장난감", "피규어", "스티커", "다이어리", "컬렉션",
+              "필통", "다이소", "핸드메이드", "공예", "재봉", "hobby", "收藏", "玩具")),
+    ("키즈", ("육아", "아이", "키즈", "아기", "맘카페", "완구", "유아",
+              "출산", "패밀리", "kids", "baby", "母婴")),
+    ("문구", ("문구", "공부", "학용품", "사무", "지식", "stationery", "文具", "学习")),
+    ("스포츠", ("운동", "피트니스", "헬스", "스포츠", "요가", "러닝", "gym",
+                "sport", "outdoor", "캠핑", "운동화", "运动", "健身")),
+    ("액세서리", ("주얼리", "액세서리", "악세사리", "보석", "목걸이", "반지",
+                  "시계", "jewelry", "accessor", "珠宝", "饰品")),
+    ("푸드", ("식품", "간식", "장보기", "먹방", "음식", "푸드", "food",
+              "grocery", "食品", "零食")),
+)
+
+
+def _campaign_word(hay: str) -> str:
+    """博主垂类 → 「알리 ○○ 큐레이션 스타」里的类目短词；命中不了退回 쇼핑。"""
+    hay = (hay or "").lower()
+    for word, kws in _BD_CAMPAIGN_WORDS:
+        if any(k.strip() in hay for k in kws):
+            return word
+    return "쇼핑"
+
+
+# BD 邮件开头脑句里的活动月份：固定 2（2月「알리 ○○ 큐레이션 스타」이벤트，○○按博主垂类自动取）。
 # 想让代码自动取"下个月"就改成 None。
 CAMPAIGN_MONTH = 2
 
@@ -1714,6 +1755,8 @@ def generate_email_draft(ch: dict, user_name: str, kkt_id: str) -> tuple[str, st
     content_cat = (ch.get("ai_content_category") or ch.get("content_category") or "").strip()
     cat_fill = content_cat or cat_ko or "커머스·라이프스타일"
     hay = f"{content_cat} {cat_ko} {category}"
+    # 「알리 ○○ 큐레이션 스타」里的类目词，主题/正文/AI定制版三处共用同一个
+    cw = _campaign_word(hay)
 
     _rt = [str(t).strip() for t in (ch.get("recent_titles") or []) if str(t).strip()]
     observe = (f"최근 올리신 「{_rt[0]}」 영상" if _rt
@@ -1722,7 +1765,7 @@ def generate_email_draft(ch: dict, user_name: str, kkt_id: str) -> tuple[str, st
     next_month = CAMPAIGN_MONTH or (datetime.now().month % 12 + 1)
     case1, case2, case3 = _pick_cases(hay)
 
-    subject = f"[알리익스프레스 협업 제안] {name}님, 알리 쇼핑 큐레이션 파트너십 제안드립니다"
+    subject = f"[알리익스프레스 협업 제안] {name}님, 알리 {cw} 큐레이션 스타로 모시고 싶습니다"
 
     body = f"""안녕하세요, {name}님.
 알리익스프레스 마케팅팀 {sender}입니다.
@@ -1733,7 +1776,7 @@ def generate_email_draft(ch: dict, user_name: str, kkt_id: str) -> tuple[str, st
 
 {match_arg}
 
-다가오는 {next_month}월 "알리 쇼핑 큐레이션 스타" 이벤트를 시작으로, 연간 주요 프로모션을 함께 이끌어갈 핵심 파트너 크리에이터로 모시고 싶어 연락드립니다.
+다가오는 {next_month}월 "알리 {cw} 큐레이션 스타" 이벤트를 시작으로, 연간 주요 프로모션을 함께 이끌어갈 핵심 파트너 크리에이터로 모시고 싶어 연락드립니다.
 
 기존의 일방적인 협업과 달리, 억지스러운 광고 느낌 없이 {name}님만의 톤앤매너 그대로 직접 검증한 아이템을 소개하실 수 있는 구조입니다. 특정 제품을 지정해 드리는 방식이 아니라, 직접 큐레이션하실 수 있도록 제작지원비와 수익 구조를 함께 지원합니다.
 
