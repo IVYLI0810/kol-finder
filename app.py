@@ -1615,6 +1615,101 @@ def _invalidate_lib_caches():
     st.session_state.pop("_nv_lib_cache", None)
 
 
+def _manual_invite_fetch(raw: str) -> tuple[str, dict, str]:
+    """「贴链接邀约」单条处理：认链接 → 补全数据 → 入库/刷新 → 返回可直接出邮件的记录。
+
+    返回 (kind, 记录, 提示语)：kind 为 "new"（本次新入库）/"old"（库里已有）/"nolib"（认出来了但没进库）/"bad"（没认出来）。
+    新人状态直接标「已发邮件」并记发邮件日期；库里已有的只刷数据，绝不动它的状态，
+    免得把「已引入 / 已合作」这种推进中的状态覆盖回退。
+    """
+    from database import enrich_import_channels
+
+    raw = (raw or "").strip()
+    if not raw:
+        return "bad", None, "链接是空的"
+    api_key, quota = st.session_state.api_key, st.session_state.quota
+    reasons = {}
+    ids, bad_lines, _raw_map = resolve_channel_ids([raw], api_key, quota, reasons)
+    if not ids:
+        why = reasons.get(raw) or reasons.get(bad_lines[0] if bad_lines else "") or "格式无法识别"
+        return "bad", None, (f"没认出这个链接（{why}）：{raw}\n"
+                             "支持：频道主页 / @名字 / 老式 user·c 链接 / 视频链接（自动反查频道）/ UC 开头的频道ID")
+
+    cid = ids[0]
+    with st.spinner("读取频道信息 + 最近视频 + 邮箱 + AI 垂类判定…"):
+        chs = get_channels(ids, api_key, quota)
+        chs = enrich_import_channels(chs, api_key, quota, st.session_state.config)
+    info = chs.get(cid) or {}
+    if not info.get("channel_name"):
+        return "bad", None, f"YouTube 说这个频道不存在或已关闭：{raw}"
+    info["channel_id"] = cid
+
+    now = datetime.now().strftime("%Y-%m-%d %H:%M")
+    _db = get_db()
+
+    # 库里已有的标题字段是 " / " 拼接的字符串，拆开才能进邮件的「최근 올리신 「…」 영상」那句
+    def _titles_of(rec):
+        rt = info.get("recent_titles") or []
+        if rt:
+            return list(rt)
+        old = rec.get("recent_titles") if rec else ""
+        if isinstance(old, str) and old.strip():
+            return [t.strip() for t in old.split(" / ") if t.strip()]
+        return []
+
+    if _db is None:
+        hit = next((r for r in st.session_state.local_db if r.get("channel_id") == cid), None)
+        if hit:
+            for k, v in info.items():
+                if k in ("status", "status_date", "notes", "discovered_by", "added_date", "emails"):
+                    continue
+                if v not in (None, "", 0):
+                    hit[k] = v
+            if not hit.get("emails") and info.get("emails"):
+                hit["emails"] = info["emails"]
+            hit["last_checked"] = now
+            hit["recent_titles"] = _titles_of(hit)
+            return "old", hit, f"库里已有「{hit.get('channel_name')}」，本地模式下已刷新数据，状态保持「{hit.get('status') or '未标'}」"
+        info["status"] = "已发邮件"
+        info["status_date"] = now
+        info["email_sent_date"] = now[:10]
+        info["discovered_by"] = st.session_state.user_name
+        info["notes"] = "手动贴链接邀约"
+        info["score_total"] = info.get("scores", {}).get("total", 0)
+        st.session_state.local_db.insert(0, info)
+        return "new", info, f"✅ 已入库（本地模式）：「{info.get('channel_name')}」标记为「已发邮件」"
+
+    rec = _db.get_record(cid)
+    if rec:
+        refreshed = _db.update_last_checked(cid, True, info)
+        _invalidate_lib_caches()
+        merged = dict(rec)
+        for k in ("subscribers", "avg_views_30d", "avg_views_short", "avg_views_long",
+                  "view_sub_ratio", "last_upload", "score_total"):
+            if info.get(k) not in (None, "", 0):
+                merged[k] = info[k]
+        # 邮箱优先用库里的（可能是同事手工纠正过的），库里为空才用这次新抓到的
+        if not rec.get("emails") and info.get("emails"):
+            merged["emails"] = info["emails"]
+        if info.get("ai_category"):
+            merged["category"] = info["ai_category"]
+        if info.get("ai_content_category"):
+            merged["content_category"] = info["ai_content_category"]
+        merged["recent_titles"] = _titles_of(rec)
+        return "old", merged, (f"库里已有「{rec.get('channel_name')}」，状态保持「{rec.get('status') or '未标'}」"
+                               + ("，数据已刷新" if refreshed else "（数据刷新没成功，不影响出邮件）"))
+
+    info["notes"] = "手动贴链接邀约"
+    if not _db.add_influencer(info, discovered_by=st.session_state.user_name):
+        info["status"] = "已发邮件"
+        return "nolib", info, (f"⚠️ 入库失败：{_db.last_error or '未知原因'}。"
+                               "邮件照样能生成，但这条没进网红库，稍后重试或找管理员")
+    _db.update_status(cid, "已发邮件")
+    _invalidate_lib_caches()
+    info["status"] = "已发邮件"
+    return "new", info, f"✅ 已入库：「{info.get('channel_name')}」标记为「已发邮件」，发邮件日期记为今天"
+
+
 # ============================================================
 # BD 邮件草稿生成（基于团队验证过的韩语话术模板，做个性化填充）
 # ============================================================
@@ -2925,9 +3020,88 @@ st.markdown("""
 """, unsafe_allow_html=True)
 st.markdown("")
 
-tab_search, tab_naver, tab_database, tab_import, tab_settings = st.tabs([
-    "🔎 搜索挖掘", "☕ Naver挖掘", "📁 网红库", "📥 批量导入", "⚙️ 筛选设置"
+tab_search, tab_mail, tab_naver, tab_database, tab_import, tab_settings = st.tabs([
+    "🔎 搜索挖掘", "✉️ 贴链接邀约", "☕ Naver挖掘", "📁 网红库", "📥 批量导入", "⚙️ 筛选设置"
 ])
+
+# ============================================================
+# Tab 1.5: 贴链接邀约 —— 手动刷到的博主，贴主页链接直接入库 + 出邮件
+# ============================================================
+
+with tab_mail:
+    st.markdown("### ✉️ 贴链接邀约 · 手动刷到的博主，贴主页就出邮件")
+    st.markdown("不用先跑搜索挖掘：看到合适的频道把链接粘进来就行 —— 自动补全订阅/播放/邮箱/垂类 → 进网红库 → 直接出韩语邀约邮件。")
+    st.markdown("")
+
+    if not st.session_state.api_key:
+        st.info("👈 请先在左侧填入 YouTube API Key（读频道信息要用）")
+    else:
+        st.caption("一个链接约消耗 3~4 次 YouTube 配额（读频道 + 上传列表 + 视频详情），日常贴几条完全够用。"
+                   "库里已有的博主只会刷新数据，不会把「已引入 / 已合作」这类状态改回去。")
+        with st.form("mi_form", clear_on_submit=True):
+            _mi_txt = st.text_area(
+                "博主主页链接（一行一个；也支持 @名字、视频链接、UC 开头的频道ID）",
+                key="mi_raw", height=104,
+                placeholder="https://www.youtube.com/@nailsora\n"
+                            "https://www.youtube.com/watch?v=xxxxxxxxxxx\n"
+                            "@dailyhome")
+            _mi_go = st.form_submit_button("📧 识别 · 入库 · 出邮件", use_container_width=True)
+
+        _mi_auto = None
+        if _mi_go:
+            # 表单是 clear_on_submit，提交这一帧拿返回值最稳，session_state 可能已被清空
+            _mi_lines = [x.strip() for x in re.split(r"[\n,;，；]+", _mi_txt or st.session_state.get("mi_raw", "")) if x.strip()]
+            if not _mi_lines:
+                st.warning("先粘贴至少一个博主主页链接")
+            else:
+                _mi_out = [_manual_invite_fetch(x) + (x,) for x in _mi_lines]
+                # 同一链接重复贴时，把上一次的邮件缓存清掉，免得看到旧数据写的草稿
+                for _mi_k, _mi_r, _mi_m, _mi_l in _mi_out:
+                    if _mi_r:
+                        _mi_cid = _mi_r.get("channel_id", "")
+                        st.session_state.pop(f"dlg_subj_{_mi_cid}", None)
+                        st.session_state.pop(f"dlg_body_{_mi_cid}", None)
+                st.session_state.mi_results = _mi_out
+                _mi_ok = [r for r in _mi_out if r[0] != "bad"]
+                if len(_mi_ok) == 1:
+                    _mi_auto = _mi_ok[0]      # 只认出一个就直接弹窗，省一次点击
+                elif not _mi_ok:
+                    st.session_state.pop("mi_results", None)
+
+        _mi_rows = st.session_state.get("mi_results") or []
+        if _mi_rows:
+            st.markdown("---")
+            for _mi_i, (_mi_kind, _mi_rec, _mi_msg, _mi_ln) in enumerate(_mi_rows):
+                if _mi_kind == "bad":
+                    st.error(_mi_msg)
+                    continue
+                _mi_tag = {"new": st.success, "old": st.info, "nolib": st.warning}[_mi_kind]
+                _mi_tag(_mi_msg)
+                _mi_c1, _mi_c2 = st.columns([3, 1])
+                with _mi_c1:
+                    _mi_subs = _mi_rec.get("subscribers") or 0
+                    try:
+                        _mi_subs = f"{int(float(_mi_subs)):,}"
+                    except (TypeError, ValueError):
+                        _mi_subs = str(_mi_subs)
+                    _mi_cat = _mi_rec.get("content_category") or _mi_rec.get("ai_content_category") or "未判定"
+                    _mi_score = _mi_rec.get("score_total") or (_mi_rec.get("scores") or {}).get("total", 0)
+                    _mi_name = str(_mi_rec.get("channel_name") or "未命名频道").replace("[", "［").replace("]", "］")
+                    st.markdown(f"**{_mi_name}** · 订阅 {_mi_subs} · 内容垂类 {_mi_cat} · "
+                                f"[打开主页]({_mi_rec.get('channel_url') or _mi_ln})")
+                    _mi_mails = _norm_email_list(_mi_rec.get("emails"))
+                    st.caption("邮箱：" + ("、".join(_mi_mails) if _mi_mails
+                                          else "没抓到 → 弹窗里手动抄一个，点「💾 存档」写进档案")
+                               + f" · 综合评分 {_mi_score}")
+                with _mi_c2:
+                    st.write("")
+                    if st.button("📧 生成BD邮件", key=f"mi_mail_{_mi_i}", use_container_width=True):
+                        bd_email_dialog(_mi_rec, in_lib=True)
+            st.caption("邮件主题和正文里的活动名（알리 ○○ 큐레이션 스타）按这个博主的垂类自动取词；"
+                       "要更贴人的版本，弹窗里点「✨ 一键AI定制」。")
+
+        if _mi_auto:
+            bd_email_dialog(_mi_auto[1], in_lib=True)
 
 # ============================================================
 # Tab 1: 搜索挖掘
